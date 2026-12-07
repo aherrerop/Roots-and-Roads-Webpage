@@ -2573,21 +2573,43 @@ function parseVacationRanges_(cell) {
     const toks = []; let m; const re = /(\d{1,2})\s*\/\s*(\d{1,2})/g;
     while ((m = re.exec(part)) !== null) toks.push([Number(m[1]), Number(m[2])]);
     if (!toks.length) return;
-    const a = vacDateKey_(toks[0][0], toks[0][1]);
-    const b = toks.length > 1 ? vacDateKey_(toks[1][0], toks[1][1]) : a;
-    if (a && b) out.push({ from: (a <= b ? a : b), to: (a <= b ? b : a) });
+    // Infer the year for the WHOLE range from its START, so both endpoints share one
+    // coherent year. Inferring each endpoint on its own (vacDateKey_) could land them in
+    // different years around the ~40-day cutoff and reverse the range (e.g. near year-end
+    // "19/10 - 29/10" put the start in next year but the end in this year).
+    const from = vacDateKey_(toks[0][0], toks[0][1]);
+    if (!from) return;
+    let to = from;
+    if (toks.length > 1) {
+      const startYear = Number(from.slice(0, 4));
+      // Anchor the end to the start's year. If it lands before the start (a range that
+      // crosses New Year, e.g. "28/12 - 03/01"), roll the end into the next year so the
+      // range stays forward and never reverses.
+      to = vacDateKeyInYear_(toks[1][0], toks[1][1], startYear) || from;
+      if (to < from) to = vacDateKeyInYear_(toks[1][0], toks[1][1], startYear + 1) || from;
+    }
+    out.push({ from: from, to: to });
   });
   return out;
 }
+// Build a yyyy-MM-dd key for a given day/month in a SPECIFIC year (no inference). Returns
+// '' for an impossible date (e.g. 31/2). Used to anchor a range's end to its start's year.
+function vacDateKeyInYear_(day, month, year) {
+  if (!(month >= 1 && month <= 12) || !(day >= 1 && day <= 31)) return '';
+  const d = new Date(year, month - 1, day, 12, 0, 0, 0);
+  if (isNaN(d) || d.getMonth() !== month - 1) return '';  // guards e.g. 31/2
+  return Utilities.formatDate(d, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+}
+// Single-date year inference: this year, or next year if the day/month already passed more
+// than ~40 days ago. A range's START still uses this; its END is anchored to the start's
+// year (above), so the two can never disagree.
 function vacDateKey_(day, month) {
   if (!(month >= 1 && month <= 12) || !(day >= 1 && day <= 31)) return '';
   const today = new Date(); today.setHours(12, 0, 0, 0);
   let year = today.getFullYear();
   const cand = new Date(year, month - 1, day, 12, 0, 0, 0);
   if ((today - cand) / 86400000 > 40) year += 1;          // already well past -> next year
-  const d = new Date(year, month - 1, day, 12, 0, 0, 0);
-  if (isNaN(d) || d.getMonth() !== month - 1) return '';  // guards e.g. 31/2
-  return Utilities.formatDate(d, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  return vacDateKeyInYear_(day, month, year);
 }
 function isGuideOnVacation_(guide, dateKey) {
   if (!guide || !dateKey || !guide.vacations || !guide.vacations.length) return false;
