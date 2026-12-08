@@ -4449,6 +4449,65 @@ function setupProductionSplit() {
   };
 }
 
+// --- F5 fast-path arming (production) -------------------------------------------------------
+// The per-account read-model WRITER. Rebuilds ONLY this account's private read-model files (big +
+// small) from the shared Portal Feed. It deliberately does NOT call rebuildNearFuturePortalFeed_,
+// because that writes the shared "near-future Portal feed" tab — which must keep ONE writer (the
+// backup lane's existing trigger); a second account writing it would clobber it. So each lane just
+// keeps its OWN private file fresh. Never throws: a failed rebuild leaves the old file, and the
+// three freshness guards in readOneReadModel_ will reject a stale file → the correct Sheet path.
+function rebuildReadModelOnly_() {
+  try { buildReadModelFile_(); } catch (e) { /* stale file is rejected, not served */ }
+  try { buildReadModelSmall_(); } catch (e) { /* ditto */ }
+  return { ok: true };
+}
+
+// ONE-TAP: arm the read-model FAST PATH on THIS portal lane. Run from the Run menu on BOTH the
+// primary (info@ standalone) and the backup (bound Control). It (1) wires the shared stamp folder
+// so this account can see the booking account's new-booking signal across the split, (2) makes sure
+// the read-model flags are on, (3) installs the 5-min read-model-only rebuild trigger (one writer
+// per lane), and (4) builds the files once so the very next load is fast. Pair it with armFeedStamp()
+// on the booking project (same folder + first stamp write).
+//
+// SAFE BY DESIGN: READMODEL_REQUIRE_STAMP stays ON, so if anything here is incomplete (folder not
+// shared, stamp not yet written, a build fails) the portal serves the FRESH Sheet path — it never
+// serves stale data. Re-runnable.
+function armReadModelFastPath() {
+  const props = PropertiesService.getScriptProperties();
+  // The private R&R Drive folder shared by BOTH accounts (owner rootsandroadstours@ + writer
+  // inforootsandroads@). The booking account writes the feed stamp here; both portal lanes read it.
+  const SHARED_STAMP_FOLDER_ID = '1j67tTXm_xvDoxPvfSa4r_7coHgT16Di8';
+  props.setProperty('STAMP_FOLDER_ID', SHARED_STAMP_FOLDER_ID);
+  // Make sure the read-model is armed (idempotent — setupProductionSplit already set these on primary).
+  props.setProperty('READMODEL_FILE', 'ON');
+  props.setProperty('READMODEL_READ', 'ON');
+  props.setProperty('READMODEL_MODE', 'auto');
+  props.setProperty('READMODEL_REQUIRE_STAMP', 'ON');
+  // One read-model writer on this lane: a 5-min trigger on the files-only rebuild (de-dup first).
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'rebuildReadModelOnly_') { try { ScriptApp.deleteTrigger(t); } catch (e) {} }
+  });
+  ScriptApp.newTrigger('rebuildReadModelOnly_').timeBased().everyMinutes(5).create();
+  // Build the files once now so the next load is already fast.
+  let big = null, small = null;
+  try { big = buildReadModelFile_(); } catch (e) { big = { ok: false, error: String(e) }; }
+  try { small = buildReadModelSmall_(); } catch (e) { small = { ok: false, error: String(e) }; }
+  // Can this account already SEE the booking account's stamp? (the cross-account proof)
+  let stamp = null;
+  try { stamp = readPortalFeedStamp_(); } catch (e) { stamp = null; }
+  return {
+    ok: !!(big && big.ok),
+    STAMP_FOLDER_ID: SHARED_STAMP_FOLDER_ID,
+    readModelBuilt: big,
+    smallBuilt: small,
+    stampVisible: !!stamp,
+    stamp: stamp,
+    next: stamp
+      ? 'Fast path armed and the booking stamp is visible here → the next load uses the file.'
+      : 'Armed. Stamp not visible yet — run armFeedStamp() on the booking project. Until then this lane stays on the correct (slower) Sheet path, never stale.'
+  };
+}
+
 // action=stamptest — STAGING-ONLY: prove the new-booking stamp guard works. Builds the file, then
 // checks it is USED with a matching stamp and REJECTED with a changed stamp (a simulated new
 // booking), then restores the match. No PII.

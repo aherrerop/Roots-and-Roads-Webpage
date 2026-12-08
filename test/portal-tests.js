@@ -92,7 +92,8 @@ check('"Server busy"/timeout/network are treated as TRANSIENT (queued), real rej
   /!\/busy\|try again\/i\.test\(errMsg\)/.test(html) && /err\.kind==="timeout" ?\|\| ?err\.kind==="network"/.test(html), null);
 check('a queued assign keeps its optimistic overlay (setPendingAssign on enqueue AND on each retry)',
   /asgEnqueue\(info, ?newGuide\);\s*setPendingAssign\(info, ?newGuide\)/.test(html) &&
-  /for\(const item of q\)\{\s*setPendingAssign\(item\.info, ?item\.guide\)/.test(html), null);
+  // asgFlush refreshes the RIGHT slot's hold on each retry (slot 2 -> setPendingAssign2, else slot 1)
+  /for\(const item of q\)\{[\s\S]*?setPendingAssign2\(item\.info, ?item\.guide\)[\s\S]*?setPendingAssign\(item\.info, ?item\.guide\)/.test(html), null);
 check('the assign queue flushes on boot, poll, focus and reconnect',
   /ckFlush\(\); asgFlush\(\);\s*\/\/ push any check-ins/.test(html) &&           // boot
   /setTimeout\(\(\)=>\{ ckFlush\(\); asgFlush\(\);/.test(html) &&                 // poll
@@ -374,10 +375,16 @@ check('Load more waits for an in-flight load instead of being swallowed (one tap
 check('mutations auto-retry a transient "Server busy" via apiBusy',
   /async function apiBusy\(action, params, tries\)\{/.test(html) &&
   /if\(!\/busy\/i\.test\(\(r&&r\.error\)\|\|""\)\) return r;/.test(html), null);
-check('move / removeBooking / noshow / uncheckin / 2nd-guide assign all route through apiBusy',
+check('move / removeBooking / noshow / uncheckin all route through apiBusy',
   /apiBusy\("move"/.test(html) && /apiBusy\("removeBooking"/.test(html) &&
-  /apiBusy\("noshow"/.test(html) && /apiBusy\("uncheckin"/.test(html) &&
-  /apiBusy\("assign",Object\.assign\(\{token:store\.token, guide:newGuide\}/.test(html), null);
+  /apiBusy\("noshow"/.test(html) && /apiBusy\("uncheckin"/.test(html), null);
+// The 2nd-guide (slot 2) assign is OPTIMISTIC like slot 1: hold the co-guide (setPendingAssign2) +
+// render instantly, write via api() in the background, and queue on a transient failure — a
+// stronger guarantee than apiBusy's few synchronous retries (asgFlush retries on every poll).
+check('the 2nd-guide (slot 2) assign is optimistic (instant hold + background write + queue)',
+  /if\(info\.slot===2\)\{\s*setPendingAssign2\(info, ?newGuide\)/.test(html) &&
+  /if\(info\.slot===2\)\{[\s\S]*?await api\("assign",Object\.assign\(\{token:store\.token, guide:newGuide\}/.test(html) &&
+  /if\(info\.slot===2\)\{[\s\S]*?asgEnqueue\(info, ?newGuide\)/.test(html), null);
 
 console.log('--- A deleted card STAYS deleted (no "do it twice") ---');
 // The close handler must hold the card hidden AND block polls, or a slow in-flight poll

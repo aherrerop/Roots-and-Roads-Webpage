@@ -4082,6 +4082,28 @@ function writePortalFeedStamp_(sig) {
   else { DriveApp.createFile(PORTAL_FEED_STAMP_FNAME, body, 'application/json'); }
 }
 
+// ONE-TAP (booking project): wire the SAME shared stamp folder the portal lanes read, then rebuild
+// the feed once so the first stamp is written into that folder immediately. After this, every feed
+// rebuild refreshes the stamp automatically (writePortalFeedStamp_ at the end of rebuildPortalFeed_).
+// Pair it with armReadModelFastPath() on BOTH portal lanes (same folder id). SAFE: if the folder is
+// wrong the portal simply stays on its correct Sheet path — nothing breaks, no stale data.
+function armFeedStamp() {
+  const props = PropertiesService.getScriptProperties();
+  // Private R&R Drive folder shared by both accounts (owner rootsandroadstours@ = this account).
+  const SHARED_STAMP_FOLDER_ID = '1j67tTXm_xvDoxPvfSa4r_7coHgT16Di8';
+  props.setProperty('STAMP_FOLDER_ID', SHARED_STAMP_FOLDER_ID);
+  safeRebuildPortalFeed_();                      // rebuild writes the current stamp into the folder
+  let stamp = null;
+  try {
+    const folder = portalStampFolder_();
+    const it = folder ? folder.getFilesByName(PORTAL_FEED_STAMP_FNAME) : null;
+    if (it && it.hasNext()) stamp = JSON.parse(it.next().getBlob().getDataAsString());
+  } catch (e) { stamp = null; }
+  return { ok: !!stamp, STAMP_FOLDER_ID: SHARED_STAMP_FOLDER_ID, stamp: stamp,
+    next: stamp ? 'Stamp written to the shared folder. Run armReadModelFastPath() on both portal lanes.'
+                : 'Folder set but stamp not confirmed — check the folder is shared with this account.' };
+}
+
 // Maintain Past2Days — a rolling snapshot of Portal Feed rows for the last
 // RNR.PAST_FEED_DAYS days, keeping each past tour's roster WITH its check-in (M/N)
 // and assigned guide (O) after it has left the live feed. This is what powers the
