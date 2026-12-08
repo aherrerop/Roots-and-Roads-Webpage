@@ -243,6 +243,30 @@ const PORTAL = {
   QUEUES_BUDGET_MS: 210000
 };
 
+// The LIVE guide-portal deployment guides actually hit (the info@ "B" lane). The daily
+// watchdog + the SYSTEM HEALTH dashboard ping this so a primary-only break (lost sheet
+// access / dead deployment) is VISIBLE even though client failover keeps guides working.
+// Surfaced on the dashboard + preflight as a WARNING only — it never emails (owner asked
+// for no new email alerts). If the primary is ever redeployed to a new URL, update this
+// (or set a PRIMARY_EXEC_URL Script Property, which wins).
+const PRIMARY_EXEC_URL_DEFAULT = 'https://script.google.com/macros/s/AKfycbx_4se8V6uS9xhv43rqNdBAhe4MrMecjAdAFTtUwqPLTgVzqCsOUUJh3BdYcTwzG6hN/exec';
+function primaryExecUrl_() {
+  try { return PropertiesService.getScriptProperties().getProperty('PRIMARY_EXEC_URL') || PRIMARY_EXEC_URL_DEFAULT; }
+  catch (e) { return PRIMARY_EXEC_URL_DEFAULT; }
+}
+// Ping the primary's own health endpoint. Returns { ok, detail } — never throws. ok=false
+// means the primary isn't serving (guides are on the failover backup, slower). Non-fatal.
+function primaryPortalStatus_() {
+  try {
+    const res = UrlFetchApp.fetch(primaryExecUrl_() + '?action=health',
+      { muteHttpExceptions: true, followRedirects: true, validateHttpsCertificates: true });
+    const body = String(res.getContentText() || '');
+    const j = JSON.parse(body);
+    if (j && j.ok) return { ok: true, detail: 'responding (' + ((j.contention && j.contention.level) || '?') + ')' };
+    return { ok: false, detail: 'responded not-ok' };
+  } catch (e) { return { ok: false, detail: 'not responding: ' + String(e).slice(0, 80) }; }
+}
+
 // PER-EXECUTION memo. Apps Script re-creates globals on every request, so this
 // lives exactly one doGet. It stops a SINGLE load from re-opening a spreadsheet
 // (openById is ~1s each) or re-reading the Guides / Weekly_Schedule tabs the
@@ -299,8 +323,8 @@ function doGet(e) {
       case 'health': out = apiHealth_(); break;
       case 'timings': out = apiTimings_(p); break;
       case 'refreshstaging': out = refreshStagingToLive_(p); break;   // STAGING-ONLY one-shot (ENV-guarded)
-      case 'buildreadmodel': out = buildReadModelFile_(); break;       // Stage 1: write the private read-model file
-      case 'readmodelcheck': out = readModelCheck_(); break;           // Stage 1: verify the file (no PII)
+      case 'buildreadmodel': out = requireManagerToken_(p) || buildReadModelFile_(); break;   // manager-gated: expensive rebuild
+      case 'readmodelcheck': out = requireManagerToken_(p) || readModelCheck_(); break;       // manager-gated: file check
       case 'rmset': out = rmSet_(p); break;                            // Stage 2: toggle READMODEL flags (staging only)
       case 'toursbench': out = toursBench_(p); break;                  // Stage 2: time apiTours_ file-path vs sheet-path (staging)
       case 'loadtimes': out = loadTimes_(p); break;                    // Stage 3: the 4-scenario load benchmark (staging)
@@ -5801,6 +5825,18 @@ function sign_(s) {
   return Utilities.base64EncodeWebSafe(raw);
 }
 
+// Gate for actions that are expensive or internal (e.g. a read-model rebuild). The /exec
+// URL is public, so without this an anonymous caller could trigger repeated rebuilds
+// (quota burn). Returns an error object to short-circuit, or null when the caller is a
+// signed-in manager. Use as:  out = requireManagerToken_(p) || doTheThing();
+function requireManagerToken_(p) {
+  const name = requireToken_(p && p.token);
+  if (!name) return { ok: false, error: 'Session expired, please log in again' };
+  const me = findGuideByName_(name);
+  if (!(me && me.manager)) return { ok: false, error: 'Managers only' };
+  return null;
+}
+
 
 /******************************************************
  * 8. HELPERS
@@ -6999,9 +7035,16 @@ function updateControlHealth_() {
 
     let autoOn = true;
     try { autoOn = String(props.getProperty('AUTO_SCHEDULE') || 'ON').toUpperCase() !== 'OFF'; } catch (e) {}
+
+    // Guide portal (info@ primary) liveness — a live ping so a primary-only break shows
+    // here (guides stay up on the failover backup, but slower). Dashboard-only, no email.
+    let portalStat = '(not checked)';
+    try { const s = primaryPortalStatus_(); portalStat = (s.ok ? '✅ ' : '⚠ ') + s.detail; } catch (e) { portalStat = '⚠ check failed'; }
+
     const rows = [
       ['SYSTEM HEALTH', 'Updated ' + Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd HH:mm')],
       ['Automatic scheduling (tick = ON)', ''],   // col B becomes a live checkbox below
+      ['Guide portal (info@) now', portalStat],
       ['Booking system last run', bookingBeat],
       ['Last schedule generation', props.getProperty('HB_SCHEDULE') || '(never)'],
       ['Last queue/ledger refresh', props.getProperty('HB_QUEUES') || '(never)'],
@@ -7135,6 +7178,13 @@ function preflightCheck_() {
   add('portal feed-rebuild trigger installed', false, function () {
     const has = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'rebuildNearFuturePortalFeed_'; });
     return { ok: has, detail: has ? 'yes' : 'MISSING — run installNearFutureFeedTrigger' };
+  });
+
+  // The info@ primary deployment guides actually hit is responding. WARN not critical:
+  // client failover keeps guides working on the backup, so a primary outage is degraded
+  // (slower), not down — surfaced here + on the dashboard, never emailed (owner's choice).
+  add('guide portal (info@) primary responding', false, function () {
+    return primaryPortalStatus_();
   });
 
   const criticalFails = checks.filter(function (c) { return c.critical && !c.ok; });

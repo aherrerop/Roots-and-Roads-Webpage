@@ -8,7 +8,7 @@
     "build:site": "node tools/build-i18n.js",
     "deploy:site": "node tools/deploy-site.js",
     "check-references": "node test/check-references.js",
-    "pretest": "node test/check-references.js",
+    "pretest": "node test/check-references.js && node test/check-cross-project.js",
     "test": "node test/run-tests.js",
     "prepush:booking": "npm test",
     "push:booking": "cd apps-script/booking && clasp push -f",
