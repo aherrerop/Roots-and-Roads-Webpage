@@ -5741,6 +5741,44 @@ function setTokenSecret(secret) {
   return 'TOKEN_SECRET set (' + s.length + ' chars). Guides will re-login once.';
 }
 
+// ONE-TIME SPLIT FIX (run once per lane). tokenSecret_() provisions a secret into EACH
+// script's own Script Properties, so the info@ primary and the roots@ backup end up with
+// DIFFERENT secrets — a client FAILOVER then rejects the guide's token and forces a
+// re-login mid-shift. This makes the two lanes share ONE secret so a session survives
+// failover. Mechanism: a tiny secret file in the shared R&R folder both accounts can read.
+// RUN ORDER: on the PRIMARY first (it PUBLISHES its CURRENT secret, so guides already
+// logged in there stay valid), then on the BACKUP (it ADOPTS the published secret).
+// Idempotent and safe to re-run. The secret lives ONLY in that private shared folder and
+// each script's Script Properties — never in the repo. Delete the file afterwards if you
+// like (both lanes keep the secret in their Properties).
+function syncTokenSecretAcrossLanes() {
+  const FOLDER_ID = '1j67tTXm_xvDoxPvfSa4r_7coHgT16Di8';   // shared R&R folder (both accounts can read/write)
+  const FNAME = 'token-secret.json';
+  const props = PropertiesService.getScriptProperties();
+  let folder;
+  try { folder = DriveApp.getFolderById(FOLDER_ID); }
+  catch (e) { return 'ERROR: this account cannot open the shared folder — ' + e; }
+  const it = folder.getFilesByName(FNAME);
+  // A secret is already published -> ADOPT it (this is the 2nd / backup run).
+  if (it.hasNext()) {
+    let shared = '';
+    try { shared = JSON.parse(it.next().getBlob().getDataAsString()).secret || ''; } catch (e) { shared = ''; }
+    if (shared && shared.length >= 24) {
+      if (props.getProperty('TOKEN_SECRET') === shared) return 'Already in sync — this lane already uses the shared secret.';
+      props.setProperty('TOKEN_SECRET', shared);
+      return 'Adopted the shared secret. Guides on THIS lane re-login once; failover now keeps a session.';
+    }
+  }
+  // First run (primary): keep THIS lane's current strong secret and publish it.
+  let mine = props.getProperty('TOKEN_SECRET');
+  if (!mine || mine.length < 24 || mine.indexOf('CHANGE_ME') === 0) {
+    mine = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+    props.setProperty('TOKEN_SECRET', mine);
+  }
+  folder.createFile(FNAME, JSON.stringify({ secret: mine, at: Date.now() }), 'application/json');
+  return 'Published this lane\'s secret to the shared folder. Now run syncTokenSecretAcrossLanes on the OTHER lane.';
+}
+
 function makeToken_(guideName) {
   const exp = Date.now() + PORTAL.TOKEN_TTL_HOURS * 3600 * 1000;
   const payload = Utilities.base64EncodeWebSafe(guideName + '|' + exp);
