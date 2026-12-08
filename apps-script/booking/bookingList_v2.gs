@@ -532,13 +532,20 @@ function setupBookingSystem() {
 // Cheap: create the tabs if missing. No Gmail calls.
 function ensureSheets_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  ensureSheet_(ss, RNR.SHEETS.ENGLISH, RNR.ACTIVE_HEADERS);
-  ensureSheet_(ss, RNR.SHEETS.GERMAN, RNR.ACTIVE_HEADERS);
-  ensureSheet_(ss, RNR.SHEETS.SPANISH, RNR.ACTIVE_HEADERS);
-  ensureSheet_(ss, RNR.SHEETS.ITALIAN, RNR.ACTIVE_HEADERS);
-  ensureSheet_(ss, RNR.SHEETS.FRENCH, RNR.ACTIVE_HEADERS);
-  ensureSheet_(ss, RNR.SHEETS.DONE, RNR.DONE_HEADERS);
-  ensureSheet_(ss, RNR.SHEETS.ERRORS, RNR.ERROR_HEADERS);
+  // Wrap in withRetry_: these structural reads/writes are where the two logged "Service
+  // Spreadsheets failed" blips happened (Nov 5 + Nov 8) — a transient under contention (the
+  // portal reading the sheet at the same moment). One retry after a short pause clears it in
+  // the SAME run, instead of failing the whole pass and waiting for the next poll. ensureSheet_
+  // is idempotent, so re-running all seven is safe. (The split further cuts this contention.)
+  withRetry_(function () {
+    ensureSheet_(ss, RNR.SHEETS.ENGLISH, RNR.ACTIVE_HEADERS);
+    ensureSheet_(ss, RNR.SHEETS.GERMAN, RNR.ACTIVE_HEADERS);
+    ensureSheet_(ss, RNR.SHEETS.SPANISH, RNR.ACTIVE_HEADERS);
+    ensureSheet_(ss, RNR.SHEETS.ITALIAN, RNR.ACTIVE_HEADERS);
+    ensureSheet_(ss, RNR.SHEETS.FRENCH, RNR.ACTIVE_HEADERS);
+    ensureSheet_(ss, RNR.SHEETS.DONE, RNR.DONE_HEADERS);
+    ensureSheet_(ss, RNR.SHEETS.ERRORS, RNR.ERROR_HEADERS);
+  });
 }
 
 
@@ -4055,10 +4062,24 @@ function portalFeedSig_(rows) {
   const h = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, ids.join('|')));
   return ids.length + ':' + h;
 }
+// The guide portal may run as a DIFFERENT Google account (the "B" account on a load split). A bare
+// DriveApp.getFilesByName writes to THIS (booking) account's Drive, which that other account cannot
+// see — so the portal's new-booking guard would never observe the stamp. Write it into a SHARED-DRIVE
+// folder named by the STAMP_FOLDER_ID Script Property (the SAME id set on the portal project) so both
+// accounts share one file. Unset (single-account / legacy) → the old by-name behaviour, unchanged.
+function portalStampFolder_() {
+  try {
+    const id = PropertiesService.getScriptProperties().getProperty('STAMP_FOLDER_ID');
+    return id ? DriveApp.getFolderById(id) : null;
+  } catch (e) { return null; }
+}
 function writePortalFeedStamp_(sig) {
   const body = JSON.stringify({ sig: sig, at: Date.now() });
-  const it = DriveApp.getFilesByName(PORTAL_FEED_STAMP_FNAME);
-  if (it.hasNext()) { it.next().setContent(body); } else { DriveApp.createFile(PORTAL_FEED_STAMP_FNAME, body, 'application/json'); }
+  const folder = portalStampFolder_();
+  const it = folder ? folder.getFilesByName(PORTAL_FEED_STAMP_FNAME) : DriveApp.getFilesByName(PORTAL_FEED_STAMP_FNAME);
+  if (it.hasNext()) { it.next().setContent(body); }
+  else if (folder) { folder.createFile(PORTAL_FEED_STAMP_FNAME, body, 'application/json'); }
+  else { DriveApp.createFile(PORTAL_FEED_STAMP_FNAME, body, 'application/json'); }
 }
 
 // Maintain Past2Days — a rolling snapshot of Portal Feed rows for the last
@@ -6435,16 +6456,18 @@ function logError_(type, err, rawData) {
 
     // DEDUP: same Type + same first 120 chars of Details within the last 24h
     // -> bump Count + Last seen on the existing row instead of appending.
+    // Rows are kept NEWEST-ON-TOP (row 2 down), so the recent rows to scan are the
+    // first n after the header, and iterating top-down visits newest first.
     const sig = type + '|' + details.slice(0, 120);
     const last = sh.getLastRow();
     if (last >= 2) {
       const n = Math.min(30, last - 1);
-      const v = sh.getRange(last - n + 1, 1, n, RNR.ERROR_HEADERS.length).getValues();
-      for (let i = v.length - 1; i >= 0; i--) {
+      const v = sh.getRange(2, 1, n, RNR.ERROR_HEADERS.length).getValues();
+      for (let i = 0; i < v.length; i++) {
         const ts = v[i][0];
         if (!(ts instanceof Date) || now - ts > 24 * 3600000) continue;
         if (String(v[i][1]) + '|' + String(v[i][2]).slice(0, 120) === sig) {
-          const row = last - n + 1 + i;
+          const row = 2 + i;
           sh.getRange(row, 5).setValue((Number(v[i][4]) || 1) + 1);
           sh.getRange(row, 6).setValue(nowText);
           return;
@@ -6452,7 +6475,9 @@ function logError_(type, err, rawData) {
       }
     }
 
-    sh.appendRow([now, type, details, rawData || '', 1, nowText]);
+    // NEWEST ON TOP: insert just below the header instead of appending at the bottom.
+    sh.insertRowsAfter(1, 1);
+    sh.getRange(2, 1, 1, RNR.ERROR_HEADERS.length).setValues([[now, type, details, rawData || '', 1, nowText]]);
   } catch (e) {
     console.log('logError_ failed: ' + e + ' | original: ' + type + ' ' + err);
   }
@@ -7041,7 +7066,7 @@ function systemStatus() {
     const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(RNR.SHEETS.ERRORS);
     if (sh && sh.getLastRow() > 1) {
       const n = Math.min(5, sh.getLastRow() - 1);
-      const v = sh.getRange(sh.getLastRow() - n + 1, 1, n, 3).getDisplayValues();
+      const v = sh.getRange(2, 1, n, 3).getDisplayValues();   // newest-on-top: first n rows after the header
       lines.push('Newest Errors rows:');
       v.forEach(r => lines.push('   ' + r[0] + ' | ' + r[1] + ' | ' + String(r[2]).slice(0, 140)));
     } else {

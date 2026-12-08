@@ -305,6 +305,8 @@ function doGet(e) {
       case 'toursbench': out = toursBench_(p); break;                  // Stage 2: time apiTours_ file-path vs sheet-path (staging)
       case 'loadtimes': out = loadTimes_(p); break;                    // Stage 3: the 4-scenario load benchmark (staging)
       case 'stamptest': out = stampTest_(p); break;                    // Stage 3: new-booking stamp accept/reject test (staging)
+      case 'setstampfolder': out = setStampFolder_(p); break;          // Split: point the stamp at a shared-drive folder (staging)
+      case 'stampread': out = stampRead_(p); break;                    // Split: show the stamp this account currently reads (staging)
       default:       out = { ok: false, error: 'Unknown action: ' + String(p.action || '(none)') };
     }
   } catch (err) {
@@ -1007,6 +1009,7 @@ function apiTours_(p) {
         _t('asm.def', function () { applyWeeklyDefaults_(s); return 0; });       // recurring default guide
         _t('asm.2nd', function () { applySecondGuideOverlay_(s); return 0; });   // full-tour second guide
         _t('asm.nos', function () { applyNoShowOverlay_(s); return 0; });        // full no-show
+        _t('asm.lang', function () { enforceLanguageCapability_(s); return 0; }); // SAFETY NET: drop wrong-language guides
         _t('asm.sort', function () { sortSchedule_(s); return 0; });
         return s;
       });
@@ -1021,6 +1024,7 @@ function apiTours_(p) {
       applyWeeklyDefaults_(schedule);
       applySecondGuideOverlay_(schedule);   // full-tour second guide
       applyNoShowOverlay_(schedule);        // full no-show
+      enforceLanguageCapability_(schedule); // SAFETY NET: drop wrong-language guides
       sortSchedule_(schedule);
       return 0;
     });
@@ -2598,6 +2602,15 @@ function parseGuideRow_(row, cols) {
 function guidesParsed_() {
   if (__RRX.guidesParsed) return __RRX.guidesParsed;
   const { header, rows } = readGuidesRaw_();
+  // FAIL-SAFE: an empty / unreadable Guides sheet (no header row) must NOT throw — a crash here
+  // propagates up through enforceLanguageCapability_ / assembleSchedule_ and takes down the WHOLE
+  // portal load. Degrade to an empty roster instead (NOT cached, so a later good read recovers):
+  // callers then treat every guide as "unknown" and KEEP it (fail safe — never hide a real
+  // assignment), rather than the portal going dark. Logged so a genuinely missing roster is seen.
+  if (!Array.isArray(header) || !header.length) {
+    try { Logger.log('guidesParsed_: empty/unreadable Guides header — using empty roster (fail-safe)'); } catch (e) {}
+    return { list: [], byName: {}, byEmail: {} };
+  }
   const cols = guideColumns_(header);
   const list = rows.map(row => parseGuideRow_(row, cols));
   const byName = {}, byEmail = {};
@@ -2626,18 +2639,39 @@ function parseVacationRanges_(cell) {
     const toks = []; let m; const re = /(\d{1,2})\s*\/\s*(\d{1,2})/g;
     while ((m = re.exec(part)) !== null) toks.push([Number(m[1]), Number(m[2])]);
     if (!toks.length) return;
-    const a = vacDateKey_(toks[0][0], toks[0][1]);
-    const b = toks.length > 1 ? vacDateKey_(toks[1][0], toks[1][1]) : a;
-    if (a && b) out.push({ from: (a <= b ? a : b), to: (a <= b ? b : a) });
+    // Anchor the WHOLE range to ONE reference year, taken off the FIRST date. Inferring each
+    // endpoint's year independently was a bug: when a range straddles the ">40 days past ->
+    // next year" cutoff (e.g. on 8 Dec, "19/10" is 50 days past -> next year but "29/10" is
+    // exactly 40 -> this year), the two ends split into different years and the range inverted
+    // into an ~11-month phantom block that wrongly withheld a guide from EVERY tour. Same year
+    // for both ends fixes it; a range that genuinely wraps New Year (28/12 - 3/1) bumps the END
+    // to the following year, below.
+    const from = vacDateKey_(toks[0][0], toks[0][1]);
+    if (!from) return;
+    let to = from;
+    if (toks.length > 1) {
+      const baseYear = Number(from.slice(0, 4));
+      to = vacDateKeyInYear_(toks[1][0], toks[1][1], baseYear);
+      if (to && to < from) to = vacDateKeyInYear_(toks[1][0], toks[1][1], baseYear + 1);  // wraps New Year
+    }
+    if (from && to) out.push({ from: from, to: to });
   });
   return out;
 }
+// Pick the year for a bare day/month: this year, unless it's already well past (>40 days),
+// then next year. Used for the FIRST date of a range; the other end is anchored to the SAME
+// year (parseVacationRanges_) so the two can never diverge.
 function vacDateKey_(day, month) {
   if (!(month >= 1 && month <= 12) || !(day >= 1 && day <= 31)) return '';
   const today = new Date(); today.setHours(12, 0, 0, 0);
   let year = today.getFullYear();
   const cand = new Date(year, month - 1, day, 12, 0, 0, 0);
   if ((today - cand) / 86400000 > 40) year += 1;          // already well past -> next year
+  return vacDateKeyInYear_(day, month, year);
+}
+// Build a yyyy-MM-dd for an EXPLICIT year, guarding impossible dates (e.g. 31/2 -> '').
+function vacDateKeyInYear_(day, month, year) {
+  if (!(month >= 1 && month <= 12) || !(day >= 1 && day <= 31)) return '';
   const d = new Date(year, month - 1, day, 12, 0, 0, 0);
   if (isNaN(d) || d.getMonth() !== month - 1) return '';  // guards e.g. 31/2
   return Utilities.formatDate(d, Session.getScriptTimeZone(), 'yyyy-MM-dd');
@@ -3850,6 +3884,39 @@ function sortSchedule_(s) {
     String(a.language).localeCompare(String(b.language)));
 }
 
+// LANGUAGE SAFETY NET (born from the 2026-12-07 incident). Never DISPLAY a guide on a tour in a
+// language they don't speak. Assignments normally come from the feed's Guide column; if that cell
+// is briefly wrong (a stale/overloaded assemble, a mis-tap in the dropdown), the portal must NOT
+// show e.g. an English-only guide on a German tour — because then the real German guide never
+// sees that card and the tour is silently missed (the worst failure). So, as the LAST step of
+// EVERY assemble, drop any assigned / second / no-show guide who is KNOWN not to speak the shift's
+// language. The card then shows "Not assigned" — still visible and staffable to the right-language
+// guides and to managers — never a false guide. FAIL-SAFE: an UNKNOWN name (not in the Guides tab)
+// is KEPT; we only remove a guide we can PROVE can't run it, so a name-lookup quirk never hides a
+// real assignment. The Guides-tab capability columns are the single source of truth.
+function enforceLanguageCapability_(schedule) {
+  if (!Array.isArray(schedule)) return;
+  schedule.forEach(function (s) {
+    var lang = s && s.language;
+    if (!lang) return;                          // language-agnostic slot (e.g. a blank-language private) — nothing to check
+    var canRun = function (name) {
+      if (!name) return false;
+      var g = findGuideByName_(name);
+      if (!g || !g.languages) return true;      // unknown guide -> don't second-guess, keep (fail safe)
+      return g.languages[lang] === true;
+    };
+    if (Array.isArray(s.assigned) && s.assigned.length) {
+      var kept = s.assigned.filter(canRun);
+      if (kept.length !== s.assigned.length) {
+        s.assigned = kept;
+        if (!kept.length && s.status === 'OK') s.status = 'Not assigned';
+      }
+    }
+    if (s.secondGuide && !canRun(s.secondGuide)) delete s.secondGuide;
+    if (s.noShowGuide && !canRun(s.noShowGuide)) { delete s.noShowGuide; delete s.noShow; }
+  });
+}
+
 // Build the portal's shift list FROM THE FEED, with no schedule-grid read. Each feed row
 // carries its shift's assigned guide (feedGuide) and whether it's a real booking or a
 // 0-person 'shift' placeholder. Produces one shift per date|time|language + variant
@@ -3903,6 +3970,7 @@ function assembleSchedule_(feed, horizonDays) {
   applyWeeklyDefaults_(s);
   applySecondGuideOverlay_(s);
   applyNoShowOverlay_(s);
+  enforceLanguageCapability_(s);   // SAFETY NET: never surface a guide on a language they can't run
   sortSchedule_(s);
   return s;
 }
@@ -4000,6 +4068,7 @@ function reapplySnapshotMutations_(schedule, bookingsByKey, today, maxKey) {
   applyWeeklyDefaults_(schedule);
   applySecondGuideOverlay_(schedule);
   applyNoShowOverlay_(schedule);
+  enforceLanguageCapability_(schedule);   // SAFETY NET: never surface a guide on a language they can't run
   sortSchedule_(schedule);
   // New booking slots are BUILT IN above, so the fast path wins for a fresh booking — UNLESS the
   // PLANA_BUILDIN kill-switch is OFF, in which case we bailed to a cold rebuild above (safe path).
@@ -4047,6 +4116,13 @@ function rebuildNearFuturePortalFeed_() {
   if (!feed) return { ok: false, error: 'no Portal Feed to build from' };
   const ver = String(cacheVersion_());
   const schedule = assembleSchedule_(feed, PORTAL.UPCOMING_DAYS);   // full horizon
+
+  // SAFETY NET (same-day coverage): an imminent tour (TODAY or TOMORROW) that has guests but no
+  // valid guide — nobody manual, no weekly default, a default on vacation, or the only guide
+  // dropped by the language guard — gets ONE management alarm, caught within ~5 min here instead
+  // of only at the 19:00 nightly sweep. Fire-once per tour + re-arm; staging logs, never emails.
+  // Wrapped so it can never break the feed rebuild (the nightly sweep is the backstop).
+  try { const _t = todayKey_(); alertUnstaffedFromSchedule_(schedule, feed, [_t, addDaysKey_(_t, 1)]); } catch (e) { /* best-effort */ }
 
   const ss = bookingSS_();
   let sh = ss.getSheetByName(NFPF_TAB);
@@ -4223,17 +4299,35 @@ function portalFeedSig_(feed) {
   const h = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, ids.join('|')));
   return ids.length + ':' + h;
 }
+// The booking system (a DIFFERENT Google account) writes the feed stamp; this portal (the B
+// account on a split) must read the SAME file. A bare DriveApp.getFilesByName is scoped to the
+// RUNNING account's Drive, so across accounts each side sees its own copy — the portal would
+// never see a booking the other account stamped. Fix: resolve the stamp inside a SHARED-DRIVE
+// folder named by the STAMP_FOLDER_ID Script Property (set the same id on both projects), so one
+// file is shared by both accounts. Unset (single-account / legacy) → the old by-name behaviour,
+// unchanged. Folder-scoped lookup also removes the stale-duplicate ambiguity (an old copy left in
+// a My Drive root is ignored).
+function portalStampFolder_() {
+  try {
+    const id = PropertiesService.getScriptProperties().getProperty('STAMP_FOLDER_ID');
+    return id ? DriveApp.getFolderById(id) : null;
+  } catch (e) { return null; }
+}
 function readPortalFeedStamp_() {
   try {
-    const it = DriveApp.getFilesByName(PORTAL_FEED_STAMP_FNAME);
+    const folder = portalStampFolder_();
+    const it = folder ? folder.getFilesByName(PORTAL_FEED_STAMP_FNAME) : DriveApp.getFilesByName(PORTAL_FEED_STAMP_FNAME);
     if (!it.hasNext()) return null;
     return JSON.parse(it.next().getBlob().getDataAsString());
   } catch (e) { return null; }
 }
 function writePortalFeedStamp_(sig) {
   const body = JSON.stringify({ sig: sig, at: Date.now() });
-  const it = DriveApp.getFilesByName(PORTAL_FEED_STAMP_FNAME);
-  if (it.hasNext()) { it.next().setContent(body); } else { DriveApp.createFile(PORTAL_FEED_STAMP_FNAME, body, 'application/json'); }
+  const folder = portalStampFolder_();
+  const it = folder ? folder.getFilesByName(PORTAL_FEED_STAMP_FNAME) : DriveApp.getFilesByName(PORTAL_FEED_STAMP_FNAME);
+  if (it.hasNext()) { it.next().setContent(body); }
+  else if (folder) { folder.createFile(PORTAL_FEED_STAMP_FNAME, body, 'application/json'); }
+  else { DriveApp.createFile(PORTAL_FEED_STAMP_FNAME, body, 'application/json'); }
 }
 
 // Parameterised writer: builds the model for `horizonDays` from `schedule`+`feed` and writes it to
@@ -4263,6 +4357,72 @@ function writeReadModel_(schedule, feed, horizonDays, fname, propKey, metaKey, s
   props.setProperty(propKey, f.getId());
   if (metaKey) props.setProperty(metaKey, JSON.stringify({ ver: model.ver, builtAt: model.builtAt, bytes: json.length, shifts: schedule.length }));
   return { ok: true, fileId: f.getId(), bytes: json.length, shifts: schedule.length, checkins: Object.keys(checkins).length };
+}
+
+// action=setstampfolder&id=<folderId> — STAGING-ONLY: set (or clear, if id omitted) the shared-drive
+// folder the feed stamp lives in, so I can configure the cross-account stamp without editor access.
+function setStampFolder_(p) {
+  const props = PropertiesService.getScriptProperties();
+  if (String(props.getProperty('ENV') || '') !== 'staging') return { ok: false, error: 'staging only' };
+  const id = p && p.id ? String(p.id) : '';
+  if (id) props.setProperty('STAMP_FOLDER_ID', id); else props.deleteProperty('STAMP_FOLDER_ID');
+  return { ok: true, STAMP_FOLDER_ID: props.getProperty('STAMP_FOLDER_ID') || '(unset)' };
+}
+
+// action=stampread — STAGING-ONLY: report the stamp THIS account currently reads (proves a stamp
+// written by the OTHER account, in the shared folder, is visible here).
+function stampRead_(p) {
+  const props = PropertiesService.getScriptProperties();
+  if (String(props.getProperty('ENV') || '') !== 'staging') return { ok: false, error: 'staging only' };
+  return { ok: true, folder: props.getProperty('STAMP_FOLDER_ID') || '(unset)', stamp: readPortalFeedStamp_() };
+}
+
+// ONE-TAP PRODUCTION-SPLIT SETUP. Run ONCE from the Run menu on the standalone PRODUCTION script
+// (owned/published by the inforootsandroads "B" account). It points the script at the LIVE sheets,
+// arms the read-model, and builds it once so a verify load works. It deliberately does NOT install
+// the recurring rebuild trigger or set the shared stamp folder — those are done at cutover (so we
+// never double-write the live feed before guides are switched over).
+//
+// SAFE BY DESIGN: READMODEL_REQUIRE_STAMP=ON means that until the shared STAMP_FOLDER_ID is set,
+// the portal can't confirm freshness across accounts, so it serves the FRESH Sheet path (correct,
+// a bit slower) — it NEVER serves a stale read-model. The 2 s speed-up switches on only once the
+// shared stamp folder is wired at cutover. The read-model build also doubles as a LIVE-ACCESS TEST:
+// if this account can't open the live sheets, the build errors here and we know to share them.
+function setupProductionSplit() {
+  // Guard: never run on the container-bound LIVE Control (this is for the STANDALONE script only).
+  try {
+    const active = SpreadsheetApp.getActiveSpreadsheet();
+    if (active && active.getId() === '1A8RrqIoWw-HpxCLDRGVJLcflja8tSGEOgaXd-2sSkLs') {
+      return { ok: false, error: 'Refusing: this is the live bound Control. Run this on the standalone production script instead.' };
+    }
+  } catch (e) { /* a standalone script has no active spreadsheet — expected */ }
+  const props = PropertiesService.getScriptProperties();
+  // LIVE data ids (this standalone is NOT container-bound, so CONTROL_ID must be set explicitly).
+  props.setProperty('CONTROL_ID', '1A8RrqIoWw-HpxCLDRGVJLcflja8tSGEOgaXd-2sSkLs');
+  props.setProperty('BOOKING_SHEET_ID', '1rGCfe138BeRXrcyvx6H-9y7IGg-BTCi_-N1-AEM0BCw');
+  props.setProperty('LEDGER_ID', '1D-iDzVDv1uvLZ8AI6WT8kc22ZzSpXmgqk_kQ-u8Mf40');
+  props.setProperty('GUIDE_FILE_ID', '1ZkF0yDVE5Q7V2XUO5051ojJdTXtsvb8FA2sh15rqf-0');
+  props.setProperty('SF_GUIDE_FILE_ID', '1XJXz3tR1aDupSbtsmWKqUd-W6Zepv-VJiAZfGw-649o');
+  props.deleteProperty('ENV');                 // production: NOT a staging copy (no fail-closed guard)
+  // Arm the read-model (fail-safe via REQUIRE_STAMP until the shared stamp folder is wired).
+  props.setProperty('READMODEL_FILE', 'ON');
+  props.setProperty('READMODEL_READ', 'ON');
+  props.setProperty('READMODEL_MODE', 'auto');
+  props.setProperty('READMODEL_REQUIRE_STAMP', 'ON');
+  // Build the read-model once now — also the LIVE-ACCESS test.
+  let built = null, small = null;
+  try { built = buildReadModelFile_(); } catch (e) { built = { ok: false, error: String(e) }; }
+  try { small = buildReadModelSmall_(); } catch (e) { small = { ok: false, error: String(e) }; }
+  const liveAccessOk = !!(built && built.ok);
+  return {
+    ok: true,
+    liveAccessOk: liveAccessOk,
+    readModel: built,
+    small: small,
+    next: liveAccessOk
+      ? 'Live access OK. Publish the web app (Deploy > New deployment > Web app) and send the /exec URL for health + load check.'
+      : 'LIVE ACCESS FAILED — share the 5 live sheets (Control, BookingSheet, Ledger, Guide_3h, Guide_SF) with this account as Editor, then run again.'
+  };
 }
 
 // action=stamptest — STAGING-ONLY: prove the new-booking stamp guard works. Builds the file, then
@@ -4730,51 +4890,72 @@ function installLedgerBackupTriggers() {
 const UNSTAFFED_ALERT_TO = 'rootsandroadstours@gmail.com';
 const UNSTAFFED_ALERT_PROP = 'UNSTAFFED_ALERT_SENT';       // { tourId: tourDateKey } already alerted
 
-// Nightly alarm (runs ~19:00). For every tour the NEXT day that has guests but no guide
-// — no manual assignment and no weekly default; a default guide on vacation counts as
-// none — email management ONE alarm per tour. Subject only, no body. Fires once per tour
-// (remembered in a Script Property, past days pruned) so a manual re-run never double-sends.
-function alertUnstaffedToursTomorrow() {
-  __RRX = {};                                              // fresh per-run memo (trigger context)
+// Shared core for the unstaffed-tour alarm. For every shift in `schedule` whose day is in
+// `dateKeys` that has GUESTS but NO guide — nobody manual, no weekly default, a default guide
+// on vacation, OR the only guide dropped by the language guard (enforceLanguageCapability_ runs
+// inside assembleSchedule_, so an empty `assigned` here is the TRUE "zero VALID guides" state,
+// which is exactly how a hard language-lock conflict surfaces) — email management ONE
+// subject-only alarm per tour. Fire-once per tour (remembered in a Script Property), and now it
+// RE-ARMS: a tour that was alarmed and is since staffed drops out of the set, so if it later
+// loses its guide again it alarms again (the old nightly-only version never re-armed). Past days
+// are pruned so the set can't grow. On STAGING it logs instead of sending (a copy must never
+// email real management) but still records the fire-once mark, so the behaviour is identical and
+// testable. Never throws out of here — a mail hiccup must not break the caller (the 5-min rebuild).
+function alertUnstaffedFromSchedule_(schedule, feed, dateKeys) {
+  if (!Array.isArray(schedule) || !feed) return 0;
+  const want = {}; (dateKeys || []).forEach(k => { if (k) want[k] = true; });
+  if (!Object.keys(want).length) return 0;
   const today = todayKey_();
-  const target = addDaysKey_(today, 1);                    // the day the tours run (tomorrow)
+  const muted = (function () { try { return isCopyEnv_(); } catch (e) { return false; } })();
 
-  let feed; try { feed = readPortalFeed_(); } catch (e) { feed = null; }
-  if (!feed) return 0;
-
-  // Assemble the schedule exactly as the portal does (grid + weekly defaults + cleared /
-  // second-guide / no-show overlays), then keep only the next day's shifts.
-  let schedule; try { schedule = assembleSchedule_(feed, 2); } catch (e) { return 0; }
-  const tomorrow = schedule.filter(s => s.dateKey === target);
-
-  // Already-alerted set, pruned to drop anything before today so it can't grow forever.
+  // Already-alarmed set, pruned to drop anything before today so it can't grow forever.
   const props = PropertiesService.getScriptProperties();
   let sent = {}; try { sent = JSON.parse(props.getProperty(UNSTAFFED_ALERT_PROP) || '{}') || {}; } catch (e) { sent = {}; }
   Object.keys(sent).forEach(k => { if (String(sent[k]) < today) delete sent[k]; });
 
-  let n = 0;
-  tomorrow.forEach(s => {
-    if (s.assigned && s.assigned.length) return;           // has a guide (manual or weekly default) -> fine
+  let n = 0, dirty = false;
+  schedule.forEach(s => {
+    if (!want[s.dateKey]) return;
+    if (shiftIsOver_(s.dateKey, s.minutes)) return;        // already started / over -> can't staff it now
+    const id = s.dateKey + '|' + s.minutes + '|' + String(s.language || '').toLowerCase() + '|' +
+               variantKey_(s.sfExt, s.private, s.privIndex);
+    // RE-ARM: a now-staffed tour drops its fire-once mark, so a later un-staffing re-alarms.
+    if (s.assigned && s.assigned.length) { if (sent[id]) { delete sent[id]; dirty = true; } return; }
     const bookings = bookingsForShift_(feed, s);
     const guests = bookings.reduce((t, b) => t + Number(b.guests || 0) + Number(b.children || 0), 0);
     if (guests <= 0) return;                               // no guests -> nothing to staff
-
-    const id = s.dateKey + '|' + s.minutes + '|' + String(s.language || '').toLowerCase() + '|' +
-               variantKey_(s.sfExt, s.private, s.privIndex);
-    if (sent[id]) return;                                  // already alerted this exact tour
+    if (sent[id]) return;                                  // already alarmed this exact tour
 
     const time = s.timeLabel || to12h_(s.time);
     const subject = s.language + ', ' + time + ', ' + prettyDate_(s.dateKey) + ', ' + guests + ' guests without a guide';
     try {
-      MailApp.sendEmail({ to: UNSTAFFED_ALERT_TO, subject: subject, body: '' });   // no body — just an alarm
-      sent[id] = s.dateKey;                                // mark only after a successful send
-      n++;
-    } catch (e) { Logger.log('alertUnstaffedToursTomorrow send failed: ' + e + ' | ' + subject); }
+      if (muted) Logger.log('[staging] unstaffed-tour alarm (not sent): ' + subject);
+      else MailApp.sendEmail({ to: UNSTAFFED_ALERT_TO, subject: subject, body: '' });   // no body — just an alarm
+      sent[id] = s.dateKey;                                // mark only after a successful send/log
+      dirty = true; n++;
+    } catch (e) { Logger.log('unstaffed-tour alarm send failed: ' + e + ' | ' + subject); }
   });
 
-  try { props.setProperty(UNSTAFFED_ALERT_PROP, JSON.stringify(sent)); } catch (e) { /* best-effort */ }
+  if (dirty) { try { props.setProperty(UNSTAFFED_ALERT_PROP, JSON.stringify(sent)); } catch (e) { /* best-effort */ } }
   if (n) Logger.log('Unstaffed-tour alerts sent: ' + n);
   return n;
+}
+
+// Nightly alarm (runs ~19:00): the backstop sweep for TOMORROW's tours. The 5-min feed rebuild
+// calls the same core for TODAY + TOMORROW, so an intraday (same-day) gap is caught within
+// minutes; this nightly run guarantees tomorrow is covered even if a rebuild was skipped. For
+// every tour with guests but no guide (nothing manual, no weekly default, a default on vacation,
+// or the only guide dropped by the language guard) it emails management ONE subject-only alarm,
+// fire-once per tour.
+function alertUnstaffedToursTomorrow() {
+  __RRX = {};                                              // fresh per-run memo (trigger context)
+  const today = todayKey_();
+  let feed; try { feed = readPortalFeed_(); } catch (e) { feed = null; }
+  if (!feed) return 0;
+  // Assemble the schedule exactly as the portal does (grid + weekly defaults + cleared /
+  // second-guide / no-show overlays + the language guard), then alarm tomorrow's gaps.
+  let schedule; try { schedule = assembleSchedule_(feed, 2); } catch (e) { return 0; }
+  return alertUnstaffedFromSchedule_(schedule, feed, [addDaysKey_(today, 1)]);
 }
 
 // Install the nightly ~19:00 trigger for the unstaffed-tour alarm. Run ONCE from the editor.
@@ -6771,7 +6952,9 @@ function updateControlHealth_() {
       if (errSh && errSh.getLastRow() > 1) {
         const n = Math.min(50, errSh.getLastRow() - 1);
         const cutoff = Date.now() - 48 * 3600000;
-        errSh.getRange(errSh.getLastRow() - n + 1, 1, n, 1).getValues()
+        // Errors are written NEWEST-ON-TOP (row 2 down), so the most recent n rows
+        // are the first n after the header.
+        errSh.getRange(2, 1, n, 1).getValues()
           .forEach(r => { if (r[0] instanceof Date && r[0].getTime() > cutoff) openErrors++; });
       }
     } catch (e) { /* leave 0 */ }
@@ -6904,7 +7087,8 @@ function preflightCheck_() {
     const n = Math.min(200, errSh.getLastRow() - 1);
     const cutoff = Date.now() - 48 * 3600000;
     let count = 0;
-    errSh.getRange(errSh.getLastRow() - n + 1, 1, n, 1).getValues()
+    // Errors are written NEWEST-ON-TOP (row 2 down).
+    errSh.getRange(2, 1, n, 1).getValues()
       .forEach(function (r) { if (r[0] instanceof Date && r[0].getTime() > cutoff) count++; });
     return { ok: count < MAX_ERRORS_48H, detail: count + ' in 48h' };
   });

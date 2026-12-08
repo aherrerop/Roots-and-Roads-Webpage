@@ -428,7 +428,11 @@ function websiteAdminRun_(e) {
     // on purpose), bypassing the once-per-day downgrade that only trims EXTRA
     // scheduled audit firings.
     const allowed = {
-      runBookingSystem: runBookingSystem,
+      // The manual button must DO something every click — the gated fast poll (runBookingSystem)
+      // returns "ok" but often no-ops off-schedule, so a click force-runs a FULL audit + reparse +
+      // feed rebuild (same as the audit button), which re-reads every thread (incl. already-Processed
+      // modifications) and lands any pending fix immediately.
+      runBookingSystem: function () { runBookingAudit(true); return reparseActiveRowsFromEmail(); },
       // The owner's "Run booking audit" button now ALSO re-reads every active row from its
       // own confirmation email and rebuilds the Portal Feed — so a parser fix reaches the
       // portal via the button they already have (no editor, no key). Audit first
