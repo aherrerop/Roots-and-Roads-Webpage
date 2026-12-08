@@ -309,7 +309,7 @@
 // account's web app (its own execution lane, off the overloaded main account). If that
 // deployment is ever dead/wrong/unauthorized, api() auto-fails-over to BACKUP_PORTAL_URL
 // (the ORIGINAL main deployment, kept alive). Rollback = swap these two back.
-const PORTAL_URL = "https://script.google.com/macros/s/AKfycbzxc5F8I9uzGxX6UNC5eZXfaS0DavKQOnwn32P4MBo-VuMvtZeeOjqXwvsxQ135_ilI/exec";
+const PORTAL_URL = "https://script.google.com/macros/s/AKfycbx_4se8V6uS9xhv43rqNdBAhe4MrMecjAdAFTtUwqPLTgVzqCsOUUJh3BdYcTwzG6hN/exec";
 // Backup deployment URL (empty = none). At the two-account cutover, PORTAL_URL becomes the
 // info deployment and this becomes the OLD main deployment (same live data). Then if the
 // primary is dead / wrong / asking to sign in, api() automatically fails over to this one —
@@ -318,7 +318,7 @@ const BACKUP_PORTAL_URL = "https://script.google.com/macros/s/AKfycbxzl4w3VSVj4T
 /* Bump this string on every portal deploy. It is shown at the bottom of the
    page AND used to auto-reload the phone when a newer build is live, so a fix
    can never be stuck behind a stale cached page again. */
-const PORTAL_VERSION = "2026-11-26-note-instant-newnote";
+const PORTAL_VERSION = "2026-12-08-failproof-info-deploy";
 
 /* Fetch our own page fresh (bypassing cache) and, if a newer version is
    deployed, reload once so the phone is always on the latest build. */
