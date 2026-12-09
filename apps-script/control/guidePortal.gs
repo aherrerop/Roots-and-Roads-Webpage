@@ -3443,20 +3443,36 @@ function apiCalendar_(p) {
              isToday: k === today, weekend: (d.getDay() === 0 || d.getDay() === 6) };
   });
 
-  // Rows = time slots. Seed the two canonical slots so they always show, then add any
-  // other time that appears (never hide a shift). The 4 PM (16:00) slot is being phased
-  // out, so its guests are FOLDED into the 3:30 PM (15:30) row — no separate 4 PM row.
-  // We accumulate adults/children per (slot, day, language) so same-language shifts (and
-  // a 3:30 + a folded 4:00) ADD UP into one tile, with "full" recomputed on the total.
-  const slotTime = { 630: '10:30', 930: '15:30' };              // 10:30 AM + 3:30 PM
+  // COLUMNS come from Weekly_Schedule — that is the point: the manager controls the schedule
+  // in that tab and the calendar follows. Read the operative GROUP-tour times straight from
+  // the Weekly_Schedule rules (the authoritative config, feed-path-safe); SF (9:00) and
+  // private rules get NO column. Add an 11:00 or drop the 3:30 in the tab and the columns
+  // change with it. (Legacy off-schedule booking times fold into the nearest column below.)
+  const slotTime = {};
+  (weeklyRules_() || []).forEach(function (rule) {
+    if (rule.isPrivate || rule.sfExt) return;                    // no SF / private column
+    const t = normTime24_(rule.time); const mm = timeToMinutes_(t);
+    if (isFinite(mm)) slotTime[mm] = t;
+  });
+  let slotMins = Object.keys(slotTime).map(Number).sort(function (a, b) { return a - b; });
+  if (!slotMins.length) { slotTime[630] = '10:30'; slotTime[930] = '15:30'; slotMins = [630, 930]; }  // fallback if schedule unreadable
+  // Fold an off-schedule booking time into the NEAREST configured column (old 10:00 → 10:30,
+  // old 4 PM → 3:30), so legacy reservations still show without inventing a stray column.
+  const nearestSlot = function (min) {
+    let best = slotMins[0], bd = Math.abs(min - best);
+    for (let i = 1; i < slotMins.length; i++) { const d = Math.abs(min - slotMins[i]); if (d < bd) { bd = d; best = slotMins[i]; } }
+    return best;
+  };
+
+  // Adults/children accumulate per (column, day, language) so folded shifts ADD UP into one
+  // tile, with "full" recomputed on the total.
   const grid = {};
   schedule.forEach(function (s) {
-    if (s.private || s.sfExt) return;                            // no private, no Sagrada (SF)
+    if (s.private || s.sfExt) return;                            // no private, no Sagrada (SF 9:00)
     const bk = bookingsForShift_(bookingsByKey, s);
     const adults = bk.reduce(function (a, b) { return a + Number(b.guests || 0); }, 0);     // b.guests = adults
     const children = bk.reduce(function (a, b) { return a + Number(b.children || 0); }, 0);
-    const slotMin = (s.minutes === 960) ? 930 : s.minutes;       // 16:00 → 15:30 (phasing out 4 PM)
-    if (slotMin !== 960) slotTime[slotMin] = (slotMin === 930) ? '15:30' : s.time;
+    const slotMin = slotTime.hasOwnProperty(s.minutes) ? s.minutes : nearestSlot(s.minutes);  // scheduled time keeps its column; orphan folds to nearest
     const byDate = grid[slotMin] || (grid[slotMin] = {});
     const byLang = byDate[s.dateKey] || (byDate[s.dateKey] = {});
     const lk = String(s.language || '').toLowerCase();

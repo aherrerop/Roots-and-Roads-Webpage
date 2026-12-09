@@ -689,29 +689,48 @@ apiTours_({ token: token, days: 10 });                        // miss (rebuild)
 check('an assign (global version bump) also invalidates it', apiTours_({ token: token, days: 10 }).timings.cache === 1, null);
 __mock.removeRealCache();
 
-console.log('--- Managers-only Calendar: GuruWalk-style week grid (no PII) ---');
-// Seed a 3:30 PM (5) and a 4:00 PM (3) English shift TODAY to prove the 4 PM slot folds
-// into the 3:30 row and the counts add up (8), with no separate 4 PM row.
+console.log('--- Managers-only Calendar: columns from Weekly_Schedule, GuruWalk grid, no PII ---');
+// Put Weekly_Schedule in a KNOWN state (earlier weekly-default tests left their own rows):
+// 10:30 + 15:30 English group slots for today's weekday are the operative columns.
+const calDay = dayNameFromKey_(DATE);
+const wsSheet = control.getSheetByName('Weekly_Schedule');
+const wsLast = wsSheet.getLastRow();
+if (wsLast > 1) wsSheet.getRange(2, 1, wsLast - 1, Math.max(6, wsSheet.getLastColumn())).clearContent();
+wsSheet.getRange(2, 1, 2, 6).setValues([
+  [calDay, '10:30', 'English', 1, '', ''],
+  [calDay, '15:30', 'English', 1, '', '']]);
+// Seed a 3:30 PM (5) and a 4:00 PM (3) English booking TODAY to prove the off-schedule 4 PM
+// folds into the 3:30 column and the counts add up (8).
 const calFeed = booking.getSheetByName('Portal Feed');
 const calRow = calFeed.getLastRow() + 1;
+// German (no other test uses it) so the 15:30 count is deterministic: 5 + 3 = 8.
 calFeed.getRange(calRow, 1, 2, 14).setValues([
-  [DATE, '3:30 PM', 'English', 'A', '+3460', 5, 0, 'GetYourGuide', 50, 'CAL330', '', '', '', ''],
-  [DATE, '4:00 PM', 'English', 'B', '+3461', 3, 0, 'GetYourGuide', 30, 'CAL400', '', '', '', '']]);
-__mock.PROPS['PORTAL_FEED_VER'] = 'calfold'; __mock.removeRealCache();   // force a fresh feed read
+  [DATE, '3:30 PM', 'German', 'A', '+3460', 5, 0, 'GetYourGuide', 50, 'CAL330', '', '', '', ''],
+  [DATE, '4:00 PM', 'German', 'B', '+3461', 3, 0, 'GetYourGuide', 30, 'CAL400', '', '', '', '']]);
+__RRX = {}; __mock.PROPS['PORTAL_FEED_VER'] = 'calfold'; bumpCacheVersion_(); __mock.removeRealCache();
 
-const cal = apiCalendar_({ token: token, days: 14 });
+const cal = apiCalendar_({ token: token, days: 3 });
 check('apiCalendar_ returns ok for the manager', !!cal && cal.ok === true && cal.calendar === true, cal && cal.error);
 const tilesAt = (min, dk) => ((cal.grid && cal.grid[min]) || {})[dk] || [];
-const calEn10 = tilesAt(600, DATE).find(t => t.lang === 'English');
-check('the 10:00 English shift is a tile today', !!calEn10 && typeof calEn10.people === 'number' && calEn10.people >= 2, tilesAt(600, DATE));
+check('columns come from Weekly_Schedule — EXACTLY 10:30 and 15:30', (cal.slots || []).length === 2 && cal.slots[0].minutes === 630 && cal.slots[1].minutes === 930, (cal.slots || []).map(s => s.label));
+check('no legacy 10:00 (600) or 4 PM (960) column is created', !(cal.slots || []).some(s => s.minutes === 600 || s.minutes === 960), (cal.slots || []).map(s => s.minutes));
+// The off-schedule 10:00 booking folds into the 10:30 column.
+const calEn10 = tilesAt(630, DATE).find(t => t.lang === 'English');
+check('the off-schedule 10:00 booking folds into the 10:30 column', !!calEn10 && typeof calEn10.people === 'number' && calEn10.people >= 2, tilesAt(630, DATE));
 check('a tile carries the language FLAG and no guest PII', !!calEn10 && calEn10.flag === '🇬🇧' && !('name' in calEn10) && !('phone' in calEn10), calEn10);
-// The fold: 3:30 (5) + 4:00 (3) = 8 on the 15:30 row, and NO 16:00 row exists.
-const calEn1530 = tilesAt(930, DATE).find(t => t.lang === 'English');
-check('4 PM guests fold into 3:30 PM: 5 + 3 = 8 on the 15:30 row', !!calEn1530 && calEn1530.people === 8, calEn1530);
-check('there is NO separate 4 PM (16:00) row', !(cal.slots || []).some(s => s.minutes === 960), (cal.slots || []).map(s => s.minutes));
-check('the two canonical slots (10:30, 15:30) are always present', (cal.slots || []).some(s => s.minutes === 630) && (cal.slots || []).some(s => s.minutes === 930), (cal.slots || []).map(s => s.label));
+// The fold: German 3:30 (5) + 4:00 (3) = 8 on the 15:30 column, one merged tile.
+const calDe1530 = tilesAt(930, DATE).find(t => t.lang === 'German');
+check('4 PM guests fold into 3:30 PM: 5 + 3 = 8 on the 15:30 column', !!calDe1530 && calDe1530.people === 8 && calDe1530.flag === '🇩🇪', calDe1530);
 const calGuide = apiCalendar_({ token: makeToken_('Carlos') });
 check('a NON-manager guide is refused the calendar', !!calGuide && calGuide.ok === false && /manager/i.test(calGuide.error || ''), calGuide);
+
+// Prove the columns FOLLOW the tab: add a distinctive 12:15 group slot (which the fallback
+// would never invent) and a 12:15 column appears.
+wsSheet.getRange(4, 1, 1, 6).setValues([[calDay, '12:15', 'English', 1, '', '']]);
+__RRX = {}; bumpCacheVersion_(); __mock.removeRealCache();
+const cal2 = apiCalendar_({ token: token, days: 3 });
+const mins2 = (cal2.slots || []).map(s => s.minutes);
+check('adding a 12:15 group slot to Weekly_Schedule adds a 12:15 column', mins2.indexOf(735) !== -1 && mins2.indexOf(630) !== -1 && mins2.indexOf(930) !== -1, mins2);
 
 console.log('=================================');
 console.log('RESULT: ' + pass + ' passed, ' + fail + ' failed');
