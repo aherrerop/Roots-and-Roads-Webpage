@@ -4508,6 +4508,23 @@ function armReadModelFastPath() {
   };
 }
 
+// ONE-TAP REVERT: turn the read-model fast path OFF on THIS lane and go back to the authoritative
+// Sheet path for every load. Run on BOTH portal lanes. Stops reading the file (no wasted read, no
+// chance a shared/clobbered file serves a stale view), stops building it, and removes the 5-min
+// rebuild trigger (no extra load on the serialized runtime). Safe + re-runnable. Use this until the
+// read-model is redesigned to be per-account (own file per lane) with a live-updating feed stamp.
+function disableReadModelFastPath() {
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('READMODEL_READ', 'OFF');   // every load reads the live Sheets (single source of truth)
+  props.setProperty('READMODEL_FILE', 'OFF');   // stop building the file
+  let removed = 0;
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'rebuildReadModelOnly_') { try { ScriptApp.deleteTrigger(t); removed++; } catch (e) {} }
+  });
+  return { ok: true, READMODEL_READ: 'OFF', READMODEL_FILE: 'OFF', rebuildTriggersRemoved: removed,
+    note: 'Fast path OFF on this lane. Every load now uses the live Sheets.' };
+}
+
 // action=stamptest — STAGING-ONLY: prove the new-booking stamp guard works. Builds the file, then
 // checks it is USED with a matching stamp and REJECTED with a changed stamp (a simulated new
 // booking), then restores the match. No PII.
