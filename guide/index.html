@@ -62,20 +62,20 @@
   .histhdr h2{font-size:22px;font-weight:800;margin:0}
   .histhdr .sub{font-size:12px;color:var(--muted);margin-top:2px}
   .histclose{background:var(--ink);color:#fff;border:none;border-radius:999px;padding:8px 16px;font-weight:800;cursor:pointer}
-  /* Managers-only Calendar: GuruWalk-style week grid — days (columns) × time slots
-     (rows). Each cell holds flag+guest-count tiles; a full tile is red. The header row
-     and the time-label column are sticky so it reads while scrolling / screenshotting. */
-  #calendarView .histwrap{max-width:1000px}
+  /* Managers-only Calendar: days run DOWN as rows, the few time slots are the columns,
+     so the whole week fits a phone width (no sideways scroll) and screenshots in one go.
+     Each cell holds flag+guest-count tiles; a full tile is red. The time-slot header row
+     and the day-label column are sticky so they stay put while scrolling. */
+  #calendarView .histwrap{max-width:620px}
   .calscroll{overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid #e6e8ec;border-radius:10px}
-  .caltab{border-collapse:collapse;font-size:12px;width:max-content;min-width:100%;background:#fff}
-  .caltab th{border:1px solid #e9ebef;padding:7px 9px;text-align:center;white-space:nowrap}
-  .caltab td{border:1px solid #e9ebef;padding:4px;text-align:center;vertical-align:top;min-width:78px}
+  .caltab{border-collapse:collapse;font-size:12px;width:100%;background:#fff;table-layout:fixed}
+  .caltab th{border:1px solid #e9ebef;padding:7px 6px;text-align:center}
+  .caltab td{border:1px solid #e9ebef;padding:4px;text-align:center;vertical-align:middle}
   .caltab thead th{position:sticky;top:0;background:#1a2b49;color:#fff;font-weight:700;z-index:2}
-  .caltab .calcorner{left:0;z-index:3;background:#1a2b49}
-  .caltab .callbl{position:sticky;left:0;background:#f3f5f8;text-align:right;font-weight:800;z-index:1;white-space:nowrap;vertical-align:middle}
-  .caltab .caltoday{background:#eaf0ff}
-  .caltab thead th.caltoday{background:#2547a0}
-  .caltab .calwknd{background:#f7f9fb}
+  .caltab .calcorner{left:0;z-index:3;background:#1a2b49;width:72px}
+  .caltab .callbl{position:sticky;left:0;background:#f3f5f8;text-align:left;font-weight:800;z-index:1;white-space:nowrap;width:72px}
+  .caltr.caltoday td,.caltab .callbl.caltoday{background:#eaf0ff}
+  .caltr.calwknd td,.caltab .callbl.calwknd{background:#f7f9fb}
   .caltile{display:inline-flex;align-items:center;gap:4px;background:#eef2f7;border:1px solid #e1e6ee;border-radius:8px;padding:3px 7px;margin:2px;line-height:1.1}
   .caltile .calflag{font-size:14px}
   .caltile b{font-variant-numeric:tabular-nums;font-weight:800}
@@ -363,7 +363,7 @@ const BACKUP_PORTAL_URL = "https://script.google.com/macros/s/AKfycbxzl4w3VSVj4T
 /* Bump this string on every portal deploy. It is shown at the bottom of the
    page AND used to auto-reload the phone when a newer build is live, so a fix
    can never be stuck behind a stale cached page again. */
-const PORTAL_VERSION = "2026-12-09-calendar-guruwalk";
+const PORTAL_VERSION = "2026-12-09-calendar-days-as-rows";
 
 /* Fetch our own page fresh (bypassing cache) and, if a newer version is
    deployed, reload once so the phone is always on the latest build. */
@@ -2005,17 +2005,19 @@ async function calendarRefresh(){
 function renderCalendar(r){
   const pane=$("calendarPane"); const days=r.days||[], slots=r.slots||[], grid=r.grid||{};
   if(!slots.length){ pane.innerHTML='<div class="empty">No tours scheduled in the next '+esc(r.horizonDays)+' days.</div>'; return; }
+  // Days run DOWN as rows; the time slots are the (few) columns — so it fits a phone
+  // width with no sideways scrolling and screenshots in one shot.
   let h='<div class="calscroll"><table class="caltab"><thead><tr><th class="calcorner"></th>';
-  days.forEach(d=>{ h+='<th class="'+(d.weekend?'calwknd ':'')+(d.isToday?'caltoday':'')+'">'+esc(d.label)+'</th>'; });
+  slots.forEach(sl=>{ h+='<th>'+esc(sl.label)+'</th>'; });
   h+='</tr></thead><tbody>';
-  slots.forEach(sl=>{
-    h+='<tr><th class="callbl">'+esc(sl.label)+'</th>';
-    days.forEach(d=>{
+  days.forEach(d=>{
+    const rc=(d.weekend?' calwknd':'')+(d.isToday?' caltoday':'');
+    h+='<tr class="caltr'+rc+'"><th class="callbl'+rc+'">'+esc(d.label)+'</th>';
+    slots.forEach(sl=>{
       const tiles=((grid[sl.minutes]||{})[d.key])||[];
-      const cls='caltd'+(d.weekend?' calwknd':'')+(d.isToday?' caltoday':'');
       let inner='';
       tiles.forEach(t=>{ inner+='<span class="caltile'+(t.full?' calfull':'')+'"><span class="calflag">'+esc(t.flag)+'</span><b>'+esc(t.people)+'</b></span>'; });
-      h+='<td class="'+cls+'">'+inner+'</td>';
+      h+='<td class="caltd">'+inner+'</td>';
     });
     h+='</tr>';
   });
