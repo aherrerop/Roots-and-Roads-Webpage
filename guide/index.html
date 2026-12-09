@@ -120,16 +120,22 @@
   /* Name keeps a readable minimum; when a 3rd/4th guide's check-in buttons no longer fit
      beside it (narrow phone), the whole button group (.ckins) wraps to its own line below
      instead of squashing the name. On the 600px laptop column everything stays on one row. */
-  .bk .nm{flex:1 1 140px;min-width:120px}
+  /* Left column is a vertical STACK: name / platform / phone / icons. The stepper and
+     check-in button(s) are siblings to the right of this column (see .bk). */
+  .bk .nm{display:flex;flex-direction:column;align-items:stretch;gap:3px;flex:1 1 150px;min-width:130px}
   .bk .nm b{display:block;font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .src{display:inline-block;font-size:10px;font-weight:800;padding:2px 7px;border-radius:6px;color:#fff;margin-top:3px;text-transform:uppercase;letter-spacing:.3px}
+  .nmmeta{display:flex;align-items:center;gap:6px;flex-wrap:wrap}   /* platform badge(s) on their own line */
+  .nmph{line-height:1}                                             /* phone on its own line, under the platform */
+  .nmicons{display:flex;align-items:center;gap:10px}               /* WhatsApp + note + move, stacked under the phone */
+  .nmicons .wa{margin-left:0}
+  .src{display:inline-block;font-size:10px;font-weight:800;padding:2px 7px;border-radius:6px;color:#fff;text-transform:uppercase;letter-spacing:.3px}
   .src.paid{background:var(--paid)} .src.free{background:var(--free)} .src.priv{background:#b45309}
   .wa{display:inline-flex;align-items:center;vertical-align:middle;line-height:0;text-decoration:none;margin-left:8px;flex:none}
   /* Guide History: a clear checked-in / not-checked-in pill (read-only). */
   .ckst{font-size:12px;font-weight:800;padding:4px 10px;border-radius:999px;white-space:nowrap;flex:none}
   .ckst.in{background:#e7f6ec;color:#1a7f3c;border:1px solid #bfe6cc}
   .ckst.out{background:#fdecec;color:#c0392b;border:1px solid #f3c2c2}
-  .ph{color:var(--muted);font-size:12px;text-decoration:none;margin-left:6px}
+  .ph{color:var(--muted);font-size:12px;text-decoration:none}
 
   .stepper{display:flex;align-items:center;gap:7px}
   .stepper button{width:32px;height:32px;border-radius:9px;border:1px solid #e2e6ea;background:#fff;font-size:19px;line-height:1;cursor:pointer;color:var(--ink)}
@@ -1314,6 +1320,10 @@ function bookingRow(tourId,b,i,canAssign,lang,tour,dayTimes){
   const wa = digits(b.phone) ? '<a class="wa" target="_blank" href="https://wa.me/'+digits(b.phone)+'">'+WA_ICON+'</a>' : '';
   const ph = b.phone ? '<a class="ph" href="tel:'+esc(b.phone)+'">'+esc(b.phone)+'</a>' : '';
   const note = b.note ? '<div class="bnote">'+esc(b.note)+'</div>' : '';
+  // Platform badge(s) — its own line under the name (e.g. VIATOR, + Private).
+  const badges = '<span class="src '+(b.paid?'paid':'free')+'">'+esc(srcLabel(b.source)||"?")+'</span>'+
+                 (b.isPrivate?'<span class="src priv">Private</span>':'');
+  const phRow = ph ? '<div class="nmph">'+ph+'</div>' : '';
   // GUIDE History row: read-only — the guest, their phone + WhatsApp (tap to open the
   // chat and ask for a review), and a clear "checked in / not" status. No steppers or
   // check-in buttons (that's the live view / a manager).
@@ -1323,8 +1333,8 @@ function bookingRow(tourId,b,i,canAssign,lang,tour,dayTimes){
       ? '<span class="ckst in">✓ Checked in'+(b.checkedAt?' · '+esc(b.checkedAt):'')+'</span>'
       : '<span class="ckst out">Not checked in</span>';
     return '<div class="bkwrap"><div class="bk"><div class="nm"><b>'+esc(b.name||"—")+'</b>'+
-      '<span class="src '+(b.paid?'paid':'free')+'">'+esc(srcLabel(b.source)||"?")+'</span>'+
-      (b.isPrivate?'<span class="src priv">Private</span>':'')+ph+wa+note+mn+'</div>'+
+      '<div class="nmmeta">'+badges+'</div>'+ phRow +
+      (wa?'<div class="nmicons">'+wa+'</div>':'')+ note+mn+'</div>'+
       inOut +
     '</div></div>';
   }
@@ -1376,8 +1386,11 @@ function bookingRow(tourId,b,i,canAssign,lang,tour,dayTimes){
   // WhatsApp sits next to the phone (inside .nm), NOT in the right-hand control
   // cluster — on a two-guide tour that cluster has two check-in buttons and the
   // icon used to overlap them.
+  // Left column STACK: name / platform / phone / icons (WhatsApp · note · move). The
+  // stepper (−/＋) and the check-in button(s) are the two siblings to the RIGHT of it.
+  const icons = (wa||noteBtn||moveBtn) ? '<div class="nmicons">'+wa+noteBtn+moveBtn+'</div>' : '';
   return '<div class="bkwrap"><div class="bk"><div class="nm"><b>'+esc(b.name||"—")+'</b>'+
-    '<span class="src '+(b.paid?'paid':'free')+'">'+esc(srcLabel(b.source)||"?")+'</span>'+(b.isPrivate?'<span class="src priv">Private</span>':'')+ph+wa+note+mnote+noteBtn+moveBtn+'</div>'+
+    '<div class="nmmeta">'+badges+'</div>'+ phRow + icons + note + mnote + '</div>'+
     stepper(tourId,"bk|"+i,b.checkedIn,b.guests,b.guests,b.children)+
     checkinButtons(tourId,b,i,tour)+
     '</div>'+ noteEditor + movePanel + '</div>';

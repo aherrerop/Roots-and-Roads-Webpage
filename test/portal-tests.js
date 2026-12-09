@@ -295,9 +295,10 @@ check('a History button + overlay exist, shown to everyone (guides see their own
 check('guide History row shows WhatsApp + a clear checked-in/not status (no steppers)',
   /if\(HISTORY_RENDER && !MANAGER\)\{/.test(html) &&
   /'<span class="ckst in">✓ Checked in'/.test(html) && /'<span class="ckst out">Not checked in<\/span>'/.test(html) &&
-  /\+ph\+wa\+note\+mn\+'<\/div>'\+\s*inOut \+/.test(html) && /\.ckst\.in\{/.test(html) && /\.ckst\.out\{/.test(html), null);
+  /\(wa\?'<div class="nmicons">'\+wa\+'<\/div>':''\)\+ note\+mn\+'<\/div>'\+\s*inOut \+/.test(html) && /\.ckst\.in\{/.test(html) && /\.ckst\.out\{/.test(html), null);
 check('WhatsApp icon sits next to the phone (inside .nm), not in the 2-guide button cluster',
-  /\+ph\+wa\+note\+mnote\+noteBtn\+moveBtn\+'<\/div>'\+\s*\n?\s*stepper\(tourId/.test(html) && !/wa\+ stepper/.test(html), null);
+  /const icons = \(wa\|\|noteBtn\|\|moveBtn\) \? '<div class="nmicons">'\+wa\+noteBtn\+moveBtn\+'<\/div>' : '';/.test(html) &&
+  /icons \+ note \+ mnote \+ '<\/div>'\+\s*\n?\s*stepper\(tourId/.test(html) && !/wa\+checkinButtons/.test(html), null);
 check('History cards are collapsed by default, with a remembered open set',
   /let HISTORY_OPEN_CARDS=new Set\(\);/.test(html) &&
   /b\.style\.display = HISTORY_OPEN_CARDS\.has\(card\.dataset\.tour\) \? "" : "none";/.test(html) &&
@@ -335,7 +336,7 @@ check('History has a month picker (any month), filled from the server and re-fet
 console.log('--- Per-booking manager note shows INLINE (no tap), post-it is edit-only ---');
 check('a manager note renders inline below the name (like the source note)',
   /const mnote = hasN \? '<div class="bnote mnote">'\+esc\(b\.manualNote\)\+'<\/div>' : '';/.test(html) &&
-  /\+ph\+wa\+note\+mnote\+noteBtn\+moveBtn\+/.test(html) && /\.bnote\.mnote\{/.test(html), null);
+  /icons \+ note \+ mnote \+ '<\/div>'\+/.test(html) && /\.bnote\.mnote\{/.test(html), null);
 check('the post-it is now edit-only (managers), no read-only popup for guides',
   /const noteBtn = canEdit && b\.bookingId/.test(html) &&
   /title="'\+\(hasN\?'Edit note':'Add a note'\)\+'"/.test(html) &&
