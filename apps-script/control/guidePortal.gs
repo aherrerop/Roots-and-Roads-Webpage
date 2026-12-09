@@ -3439,7 +3439,7 @@ function apiCalendar_(p) {
   const dayCols = dayKeys.map(function (k) {
     const pp = k.split('-'); const d = new Date(Number(pp[0]), Number(pp[1]) - 1, Number(pp[2]));
     return { key: k, dayName: Utilities.formatDate(d, Session.getScriptTimeZone(), 'EEE'),
-             label: Utilities.formatDate(d, Session.getScriptTimeZone(), 'EEE d/M'),
+             label: Utilities.formatDate(d, Session.getScriptTimeZone(), 'EEE d'),   // no "/month" — the month is the header
              isToday: k === today, weekend: (d.getDay() === 0 || d.getDay() === 6) };
   });
 
