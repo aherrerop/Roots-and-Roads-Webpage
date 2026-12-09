@@ -77,6 +77,17 @@ check('portalFeedSig_ uses the same recipe (sorted ids + MD5 + "count:hash")',
   sigRecipe(cSig) && sigRecipe(bSig),
   'control=' + sigRecipe(cSig) + ' booking=' + sigRecipe(bSig));
 
+// 6) guidesWantedFor_ MUST escalate identically on both sides: the capacity email (booking)
+//    says "add a 3rd/4th guide" and the portal (control) renders that many guide rows /
+//    the red outline — they must agree. Bodies differ only by the config namespace
+//    (PORTAL. vs RNR.), so normalise that before comparing.
+const nsNorm = s => (s ? s.replace(/\b(?:PORTAL|RNR)\./g, 'CFG.') : s);
+const cWant = nsNorm(fnBody(control, 'guidesWantedFor_'));
+const bWant = nsNorm(fnBody(booking, 'guidesWantedFor_'));
+check('guidesWantedFor_ identical across projects (modulo PORTAL./RNR. namespace)',
+  !!cWant && cWant === bWant,
+  cWant === bWant ? cWant : ('control=[' + cWant + '] booking=[' + bWant + ']'));
+
 console.log('');
 if (fails) {
   console.log('CROSS-PROJECT CHECK FAILED — a value duplicated across the two projects has drifted. Fix BOTH copies.');

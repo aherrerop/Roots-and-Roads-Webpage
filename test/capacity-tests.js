@@ -98,6 +98,27 @@ sent = [];
 capacityAlerts_();
 check('refilling to the cap alerts again (re-armed)', sent.length === 1, sent.map(s => s.subject));
 
+console.log('--- escalation: re-alerts at each higher guide tier (20→2nd, 40→3rd, 60→4th), capped at 4 ---');
+resetState(); sent = [];
+setFeed([{ time: '9:00 AM', source: 'GetYourGuide', adults: 20 }]);          // tier 2
+capacityAlerts_();
+check('20 people -> alert to add a 2nd guide', sent.length === 1 && /close or add 2nd guide/.test(sent[0].subject), sent.map(s => s.subject));
+setFeed([{ time: '9:00 AM', source: 'GetYourGuide', adults: 40 }]);          // tier 3
+sent = [];
+capacityAlerts_();
+check('growing to 40 RE-alerts to add a 3rd guide', sent.length === 1 && /close or add 3rd guide/.test(sent[0].subject), sent.map(s => s.subject));
+setFeed([{ time: '9:00 AM', source: 'GetYourGuide', adults: 60 }]);          // tier 4
+sent = [];
+capacityAlerts_();
+check('growing to 60 RE-alerts to add a 4th guide', sent.length === 1 && /close or add 4th guide/.test(sent[0].subject), sent.map(s => s.subject));
+setFeed([{ time: '9:00 AM', source: 'GetYourGuide', adults: 85 }]);          // still tier 4 (capped)
+sent = [];
+capacityAlerts_();
+check('growing past 60 does NOT re-alert (capped at 4 guides)', sent.length === 0, sent.map(s => s.subject));
+check('guidesWantedFor_ escalates 19->1, 20->2, 40->3, 60->4, 85->4',
+  guidesWantedFor_(19) === 1 && guidesWantedFor_(20) === 2 && guidesWantedFor_(40) === 3 && guidesWantedFor_(60) === 4 && guidesWantedFor_(85) === 4,
+  [guidesWantedFor_(19), guidesWantedFor_(20), guidesWantedFor_(40), guidesWantedFor_(60), guidesWantedFor_(85)]);
+
 console.log('--- children: free up to 5, then each counts as HALF an adult toward the cap ---');
 // Up to 5 children are free (unchanged from the old adults-only rule).
 resetState(); sent = [];

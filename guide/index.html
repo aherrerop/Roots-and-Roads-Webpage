@@ -115,9 +115,12 @@
   .chip{display:inline-flex;align-items:center;background:#eef2f7;color:#475569;font-size:11px;font-weight:700;padding:3px 9px 3px 3px;border-radius:14px}
 
   .bookings{border-top:1px solid var(--line);padding:6px 14px 8px;background:#fcfcfd}
-  .bk{display:flex;align-items:center;gap:10px;padding:11px 2px;border-bottom:1px solid #f1f2f4}
+  .bk{display:flex;align-items:center;gap:10px;row-gap:8px;flex-wrap:wrap;padding:11px 2px;border-bottom:1px solid #f1f2f4}
   .bk:last-child{border-bottom:none}
-  .bk .nm{flex:1;min-width:0}
+  /* Name keeps a readable minimum; when a 3rd/4th guide's check-in buttons no longer fit
+     beside it (narrow phone), the whole button group (.ckins) wraps to its own line below
+     instead of squashing the name. On the 600px laptop column everything stays on one row. */
+  .bk .nm{flex:1 1 140px;min-width:120px}
   .bk .nm b{display:block;font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .src{display:inline-block;font-size:10px;font-weight:800;padding:2px 7px;border-radius:6px;color:#fff;margin-top:3px;text-transform:uppercase;letter-spacing:.3px}
   .src.paid{background:var(--paid)} .src.free{background:var(--free)} .src.priv{background:#b45309}
@@ -135,8 +138,11 @@
   .stepper button:disabled{opacity:.4;cursor:default}
   .ckin{border:1px solid var(--ink);background:var(--ink);color:#fff;font-weight:800;font-size:12px;padding:8px 12px;border-radius:9px;cursor:pointer;white-space:nowrap;margin-left:2px}
   .ckin.done{background:#e2e6ea;border-color:#e2e6ea;color:#9aa1ac;cursor:default}
-  .ckin.g1,.ckin.g2{padding:8px 9px;min-width:42px;text-align:center}  /* the 1/2 buttons on a 2-guide tour */
+  .ckin.g1,.ckin.g2,.ckin.g3,.ckin.g4{padding:8px 9px;min-width:42px;text-align:center}  /* the 1/2/3/4 buttons on a multi-guide tour */
   .ckin.lockedother{opacity:.4}  /* this guest is on the OTHER guide; undo first to move them */
+  /* The per-guide check-in buttons travel as one group so they wrap together (2×2 on a
+     phone when there are 3–4 guides), right-aligned, never splitting the name mid-row. */
+  .ckins{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
   .noshowbar{display:flex;align-items:center;gap:10px;padding:12px 2px 4px;flex-wrap:wrap}
   .noshowbtn{border:1px solid #f0b4b4;background:#fff7f7;color:#c0392b;font-weight:800;font-size:12px;padding:8px 12px;border-radius:9px;cursor:pointer}
   .noshowbar.on .noshowtag{color:#c0392b;font-weight:800;font-size:13px}
@@ -847,10 +853,14 @@ function loadPending2(){ try{ const p=JSON.parse(localStorage.getItem("rr_pendin
   Object.keys(p).forEach(k=>{ if(!p[k]||p[k].until<n) delete p[k]; }); return p; }catch(e){ return {}; } }
 function savePending2(){ try{ localStorage.setItem("rr_pending2", JSON.stringify(PENDING_ASSIGN2)); }catch(e){} }
 let PENDING_ASSIGN2 = loadPending2();
+// An EXTRA-guide hold is keyed by shift AND slot (2=2nd, 3=3rd, 4=4th) so the slots on
+// one full tour never collide. Slot comes from the dropdown's data-assign (info.slot).
+function pendKeyX(info){ return shiftIdKey(info)+"|s"+((info&&+info.slot)||2); }
 function setPendingAssign2(info, guide){
-  PENDING_ASSIGN2[shiftIdKey(info)] = { guide: guide||"", until: Date.now()+PENDING_TTL };
+  PENDING_ASSIGN2[pendKeyX(info)] = { slot:(info&&+info.slot)||2, guide: guide||"", until: Date.now()+PENDING_TTL };
   savePending2();
 }
+function clearPendingAssign2(info){ delete PENDING_ASSIGN2[pendKeyX(info)]; savePending2(); }
 /* The SAME hold for CHECK-INS. Until now only OFFLINE-queued check-ins were masked
    on refresh; a SUCCESSFUL check-in had nothing holding it, so the first read after
    it — if it hit a lagging Sheets replica — flipped the guest back to "Check in"
@@ -897,10 +907,12 @@ function applyPendingAssigns(r){
     // (the flip-back). We hold until the pending expires (PENDING_TTL), by which
     // time every replica has converged on the new value.
     s.assigned=p.guide?[p.guide]:[]; s.guide=p.guide||"";
-    s.coGuides=p.guide?[p.guide]:[]; s.status=p.guide?"OK":"Not assigned";
-    // The second guide is a separate overlay (no replica lag), so a slot-1 hold must
-    // not hide it: keep it on `assigned` so its chip/dropdown stay put.
-    if(s.secondGuide && !s.assigned.some(a=>a&&a.toLowerCase()===s.secondGuide.toLowerCase())) s.assigned.push(s.secondGuide);
+    // The EXTRA guides (slots 2..4) are a separate overlay (no replica lag), so a slot-1
+    // hold must not hide them: keep every one on `assigned` so their chips/dropdowns stay.
+    (s.extraGuides||(s.secondGuide?[s.secondGuide]:[])).forEach(g=>{
+      if(g && !s.assigned.some(a=>a&&a.toLowerCase()===g.toLowerCase())) s.assigned.push(g);
+    });
+    s.coGuides=s.assigned.slice(); s.status=p.guide?"OK":"Not assigned";
   };
   (r.allTours||[]).forEach(overlay);
   (r.tours||[]).forEach(overlay);
@@ -915,11 +927,23 @@ function applyPendingAssigns2(r){
   Object.keys(PENDING_ASSIGN2).forEach(k=>{ if(PENDING_ASSIGN2[k].until<now) delete PENDING_ASSIGN2[k]; });
   if(!Object.keys(PENDING_ASSIGN2).length) return;
   const overlay=s=>{
-    const p=PENDING_ASSIGN2[shiftIdKey(s)]; if(!p) return;
+    const base=shiftIdKey(s);
     const g1=(s.assigned&&s.assigned[0])||"";
-    s.secondGuide=p.guide||"";
-    s.assigned = p.guide ? [g1, p.guide].filter(Boolean) : [g1].filter(Boolean);
-    s.coGuides = s.assigned.slice();
+    let extras=(s.extraGuides||[]).slice();
+    let touched=false;
+    [2,3,4].forEach(slot=>{
+      const p=PENDING_ASSIGN2[base+"|s"+slot]; if(!p) return;
+      touched=true;
+      while(extras.length < slot-1) extras.push("");   // pad so the slot exists
+      extras[slot-2]=p.guide||"";
+    });
+    if(!touched) return;
+    extras=extras.map(x=>x||"");
+    while(extras.length && !extras[extras.length-1]) extras.pop();   // trim trailing empties
+    s.extraGuides=extras.filter(Boolean);
+    s.secondGuide=s.extraGuides[0]||"";                 // back-compat single field
+    s.assigned=[g1].concat(s.extraGuides).filter(Boolean);
+    s.coGuides=s.assigned.slice();
   };
   (r.allTours||[]).forEach(overlay);
   (r.tours||[]).forEach(overlay);
@@ -1184,10 +1208,12 @@ function assignSelect(t, slot){
   // computed ON THE PAGE (guideStatus) — instant, no fetch, shown on every card.
   let opts = (t.eligible||guidesForType(GUIDES_BY_LANG[t.language]||[], t.sfExt))
     .map(n=>({name:n, status: guideStatus(t, n)}));
-  const g1=(t.assigned&&t.assigned[0])||"", g2=t.secondGuide||"";
-  const cur = slot===2 ? g2 : g1;
-  const other = slot===2 ? g1 : g2;               // already on the other slot -> not offered here
-  if(other) opts=opts.filter(o=>o.name!==other);
+  // slot N's current pick is guide N: slot 1 = assigned[0], slots 2..4 = extraGuides.
+  const g1=(t.assigned&&t.assigned[0])||"";
+  const slots=[g1].concat(t.extraGuides||[]);     // index i => slot i+1
+  const cur = slots[slot-1]||"";
+  const others = slots.filter((n,i)=>i!==(slot-1) && n);   // on OTHER slots -> not offered here
+  if(others.length) opts=opts.filter(o=>!others.some(x=>x.toLowerCase()===o.name.toLowerCase()));
   if(cur && !opts.some(o=>o.name===cur)) opts=[{name:cur,status:""}].concat(opts);
   const legend="🟢 available · 🟡 overlapping tour (within 5h) · 🔴 already on a tour this time · ⚪ did not mark availability · 🌴 on vacation — you can still pick anyone";
   let html='<select class="asgsel" title="'+esc(legend)+'" data-assign=\''+esc(JSON.stringify({dateKey:t.dateKey,time:t.time,language:t.language,isPrivate:t.isPrivate?1:"",privIndex:t.privIndex||1,sfExt:t.sfExt?1:"",slot:slot}))+'\'>';
@@ -1209,8 +1235,12 @@ function tourCard(t, canAssign, dayTimes){
     // Guide 2, each on its own row, instead of a pile of chips + unlabelled selects.
     chips = needsGuide ? '<span class="chip needs">⚠ Needs a guide</span>' : '';
     if(t.full){
-      chips += '<div class="asgrow"><span class="asglbl">Guide 1</span>'+assignSelect(t,1)+'</div>'
-            +  '<div class="asgrow"><span class="asglbl">Guide 2</span>'+assignSelect(t,2)+'</div>';
+      // One labelled row per wanted guide: 20+ -> Guide 1/2, 40+ -> add Guide 3, 60+ -> Guide 4.
+      // Never fewer rows than the guides already on the tour (so a 4th guide can't be hidden).
+      const want=Math.max(2, Number(t.guidesWanted)||2, (t.extraGuides?t.extraGuides.length+1:0));
+      let rows='';
+      for(let gs=1; gs<=want; gs++){ rows+='<div class="asgrow"><span class="asglbl">Guide '+gs+'</span>'+assignSelect(t,gs)+'</div>'; }
+      chips += rows;
     } else {
       chips += assignSelect(t,1);
     }
@@ -1221,7 +1251,15 @@ function tourCard(t, canAssign, dayTimes){
   }
   // FULL tour (20+ guests): prompt a second guide + reopen. The red outline is on
   // the card (.tour.full); this badge spells out the action.
-  if(t.full) chips = '<span class="chip fullbadge" title="This tour is full (20+ guests). Assign a second guide and reopen it if you can.">🔴 Full'+(canAssign?' — add 2nd guide, reopen':'')+'</span>'+chips;
+  if(t.full){
+    // The guide tier escalates with the crowd: 20->2, 40->3, 60->4. The badge names the
+    // NEXT guide to add (the first empty slot), and only while more are wanted.
+    const want=Math.max(2, Number(t.guidesWanted)||2);
+    const have=(t.assigned||[]).length;
+    const ord=n=>n===2?'2nd':n===3?'3rd':n===4?'4th':(n+'th');
+    const addTxt=(canAssign && (t.needsMoreGuides || have<want)) ? ' — add '+ord(Math.min(have+1,want))+' guide, reopen' : '';
+    chips = '<span class="chip fullbadge" title="This tour is full ('+(want>2?('wants '+want+' guides'):'20+ guests')+'). Assign the guides and reopen it if you can.">🔴 Full'+addTxt+'</span>'+chips;
+  }
   // Full no-show (nobody turned up): a badge even on a collapsed card.
   if(t.noShow) chips = '<span class="chip noshowchip" title="Total no-show — '+esc(t.noShowGuide||"the guide")+'">🚫 Total no-show</span>'+chips;
   let bk = t.bookings.map((b,i)=>bookingRow(t.id,b,i,canAssign,t.language,t,dayTimes)).join("");
@@ -1365,9 +1403,18 @@ function ckBtn(tourId,i,b,gi,label,title){
 }
 function checkinButtons(tourId,b,i,tour){
   if(tour && tour.noShow) return '';   // nobody showed -> no check-in (undo the no-show first)
-  if(tour && tour.secondGuide){
-    const g1=(tour.assigned&&tour.assigned[0])||tour.guide||"", g2=tour.secondGuide;
-    return ckBtn(tourId,i,b,1,initials(g1)||'1', g1||'Guide 1')+ckBtn(tourId,i,b,2,initials(g2)||'2', g2);
+  // Guides on the tour: assigned = [guide1, ...extraGuides] (server appends extras). On a
+  // multi-guide tour show one button per guide (1/2/3/4), each paying THAT guide; on a
+  // single-guide tour one plain "Check in".
+  const guides = (tour && tour.assigned && tour.assigned.length) ? tour.assigned
+               : (tour && tour.secondGuide ? [(tour.guide||""), tour.secondGuide] : []);
+  if(guides.length>1){
+    let html='';
+    for(let gi=1; gi<=guides.length; gi++){
+      const nm=guides[gi-1]||('Guide '+gi);
+      html+=ckBtn(tourId,i,b,gi,initials(nm)||String(gi), nm);
+    }
+    return '<span class="ckins">'+html+'</span>';   // one group -> wraps together on a phone
   }
   return ckBtn(tourId,i,b,0,'','');
 }
@@ -1412,8 +1459,8 @@ function bindTours(tours){
       // check-in) at once, write in the background, reconcile on the next poll. No conflict path
       // (two guides on one tour is always OK). A transient failure queues + retries; a hard
       // failure rolls back and reloads.
-      if(info.slot===2){
-        setPendingAssign2(info, newGuide);          // remember the choice; render shows it now
+      if(+info.slot>=2){
+        setPendingAssign2(info, newGuide);          // remember the choice (slot 2/3/4); render shows it now
         if(store.cache) renderAll(store.cache);     // instant — the split check-in appears immediately
         let ok=true, hard=false, errMsg="";
         try{
@@ -1427,7 +1474,7 @@ function bindTours(tours){
           asgEnqueue(info, newGuide);               // transient -> queue + keep the overlay (asgFlush retries)
           setPendingAssign2(info, newGuide);
         } else {
-          delete PENDING_ASSIGN2[shiftIdKey(info)]; savePending2();   // real failure -> drop the optimistic value
+          clearPendingAssign2(info);   // real failure -> drop this slot's optimistic value
           try{ await loadTours(); }catch(e){}
         }
         MUTATING--;
@@ -1739,7 +1786,7 @@ function buildTourData(tourId){
   const card=document.querySelector('.tour[data-tour="'+cssq(tourId)+'"]');
   const bookings=t.bookings.map((b,i)=>{ const st=card?card.querySelector('.stepper[data-ref="bk|'+i+'"] .val'):null;
     return {bookingId:b.bookingId,source:b.source,name:b.name,phone:b.phone,guests:b.guests,children:b.children||0,income:b.income,isPrivate:b.isPrivate,manualNote:b.manualNote||"",checked:!!b.checked,checkedIn:+(st?st.textContent:b.checkedIn),guideIndex:Number(b.guideIndex)||1}; });
-  return {dateKey:t.dateKey,time:t.time,timeLabel:t.timeLabel,day:t.day,language:t.language,bookings,guide:t.guide||"",secondGuide:t.secondGuide||""};
+  return {dateKey:t.dateKey,time:t.time,timeLabel:t.timeLabel,day:t.day,language:t.language,bookings,guide:t.guide||"",secondGuide:t.secondGuide||"",extraGuides:t.extraGuides||[]};
 }
 /* ===== Offline-safe check-in queue =====
    A check-in whose save doesn't reach the server is kept on the PHONE and
@@ -1782,8 +1829,8 @@ async function ckFlush(){
    and the optimistic overlay is HELD meanwhile, so a burst of changes all land. */
 function asgQueueLoad(){ try{ return JSON.parse(localStorage.getItem("rr_asgqueue")||"[]"); }catch(e){ return []; } }
 function asgQueueSave(q){ try{ localStorage.setItem("rr_asgqueue", JSON.stringify(q||[])); }catch(e){} }
-// Dedup per shift AND slot, so a queued 2nd-guide change never clobbers a queued 1st-guide one.
-function asgQueueKey_(info){ return shiftIdKey(info)+"|s"+((info&&info.slot===2)?2:1); }
+// Dedup per shift AND slot (1..4), so a queued extra-guide change never clobbers another slot's.
+function asgQueueKey_(info){ return shiftIdKey(info)+"|s"+((info&&+info.slot)||1); }
 function asgEnqueue(info, guide){ if(!info) return; const k=asgQueueKey_(info);
   const q=asgQueueLoad().filter(it=>asgQueueKey_(it.info)!==k);   // a newer choice supersedes an older queued one
   q.push({info:info, guide:guide||"", ts:Date.now()}); asgQueueSave(q); }
@@ -1796,7 +1843,7 @@ async function asgFlush(){
   const keep=[];
   for(const item of q){
     // keep the screen showing the intended value while it retries (the right slot's hold)
-    if(item.info && item.info.slot===2) setPendingAssign2(item.info, item.guide); else setPendingAssign(item.info, item.guide);
+    if(item.info && +item.info.slot>=2) setPendingAssign2(item.info, item.guide); else setPendingAssign(item.info, item.guide);
     try{
       const r=await api("assign",Object.assign({token:store.token, guide:item.guide}, item.info));
       if(r && r.ok){ /* landed */ }

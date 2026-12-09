@@ -1168,7 +1168,7 @@ function apiTours_(p) {
           checkedIn: feedCk ? Number(b.feedCheckedIn)
                             : (ck ? Number(ck.n) : Number(b.guests || 0)), // feed, else ledger, else booked default
           checkedAt: feedCk ? String(b.feedCheckedAt || '') : (ck ? (ck.at || '') : ''),
-          guideIndex: g2ck[b.bookingId] ? 2 : 1          // which guide checked them in (2-guide tours)
+          guideIndex: g2ck[b.bookingId] || 1          // which guide (1..4) checked them in
         };
       });
 
@@ -1179,7 +1179,9 @@ function apiTours_(p) {
     // reopen). Private tours are never capped. Children free up to 5, then half each
     // (fullTourCount_). A guide's OVERLAPPING tours are combined (overloadedShiftKeys_),
     // so two concurrent tours can flag full even if neither alone reaches 20.
-    const full = !shift.private && !!overloaded[shiftKeyFull_(shift)];
+    const fullCount = shift.private ? 0 : (Number(overloaded[shiftKeyFull_(shift)]) || 0);
+    const full = fullCount >= PORTAL.TOUR_FULL_THRESHOLD;
+    const guidesWanted = full ? guidesWantedFor_(fullCount) : 1;   // 20->2, 40->3, 60->4
 
     const id = key + '|' + variantKey_(shift.sfExt, shift.private, shift.privIndex);
     return {
@@ -1199,8 +1201,11 @@ function apiTours_(p) {
       checkedGuests,
       full,
       needsSecondGuide: full && shift.assigned.length < 2,
+      needsMoreGuides: full && shift.assigned.length < guidesWanted,
+      guidesWanted: guidesWanted,
       guide: shift.assigned[0] || '',   // slot-1 guide, so a co-guide's save credits the right tab
       secondGuide: shift.secondGuide || '',
+      extraGuides: shift.extraGuides || [],
       noShow: !!shift.noShow,
       noShowGuide: shift.noShowGuide || '',
       bookings
@@ -1275,7 +1280,7 @@ function apiTours_(p) {
             checked: isCk,
             checkedIn: feedCk ? Number(b.feedCheckedIn) : (cke ? Number(cke.n) : Number(b.guests || 0)),
             checkedAt: feedCk ? String(b.feedCheckedAt || '') : (cke ? (cke.at || '') : ''),
-            guideIndex: g2ck[b.bookingId] ? 2 : 1          // which guide checked them in (2-guide tours)
+            guideIndex: g2ck[b.bookingId] || 1          // which guide (1..4) checked them in
           };
         });
       const bGuests = bookings.reduce((s, b) => s + Number(b.guests || 0), 0);
@@ -1283,7 +1288,9 @@ function apiTours_(p) {
       // "Full" GROUP tour: outline red + prompt a 2nd guide. Private never capped.
       // Children free up to 5, then half each; a guide's OVERLAPPING tours combine
       // toward the cap (overloadedShiftKeys_), so two concurrent tours can flag full.
-      const full = !shift.private && !!overloaded[shiftKeyFull_(shift)];
+      const fullCount = shift.private ? 0 : (Number(overloaded[shiftKeyFull_(shift)]) || 0);
+      const full = fullCount >= PORTAL.TOUR_FULL_THRESHOLD;
+      const guidesWanted = full ? guidesWantedFor_(fullCount) : 1;   // 20->2, 40->3, 60->4
       const aid = key + '|' + variantKey_(shift.sfExt, shift.private, shift.privIndex);
       return {
         id: aid,
@@ -1300,7 +1307,10 @@ function apiTours_(p) {
         checkedGuests: bookings.reduce((s, b) => s + (b.checked ? Number(b.checkedIn || 0) : 0), 0),
         full,
         needsSecondGuide: full && shift.assigned.length < 2,
+        needsMoreGuides: full && shift.assigned.length < guidesWanted,
+        guidesWanted: guidesWanted,
         secondGuide: shift.secondGuide || '',
+        extraGuides: shift.extraGuides || [],
         noShow: !!shift.noShow,
         noShowGuide: shift.noShowGuide || '',
         bookings
@@ -1411,7 +1421,7 @@ function apiShiftGuests_(p) {
       note: String(b.note || ''), manualNote: String(b.manualNote || ''),
       checked: feedCk, checkedIn: feedCk ? Number(b.feedCheckedIn) : Number(b.guests || 0),
       checkedAt: feedCk ? String(b.feedCheckedAt || '') : '',
-      guideIndex: g2ck[b.bookingId] ? 2 : 1
+      guideIndex: g2ck[b.bookingId] || 1
     };
   });
   return { ok: true, id: key + '|' + variantKey_(isSf, isPriv, privIndex), guests: guests,
@@ -1744,15 +1754,16 @@ function apiAssign_(p) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(10000)) return { ok: false, error: 'Server busy, try again' };
   try {
-    // Slot 2 = the full-tour SECOND guide. Stored as a portal-only overlay (a Script
-    // Property, like a cleared slot), so it never touches the grid cell, the feed
-    // Guide column, or the weekly scheduler.
-    if (slot === 2) {
+    // Slots 2..4 = the full-tour EXTRA guides (2nd on a 20+ tour, 3rd at 40, 4th at 60).
+    // Stored as a portal-only overlay (a Script Property, like a cleared slot), so they
+    // never touch the grid cell, the feed Guide column, or the weekly scheduler.
+    if (slot >= 2) {
+      if (slot > 4) return { ok: false, error: 'A tour has at most four guides' };
       if (isPriv) return { ok: false, error: 'Private tours have a single guide' };
       const key2 = shiftKey_(dateKey, timeToMinutes_(time), language) + '|' + variantKey_(isSf, isPriv, privIndex);
-      setSecondGuide_(key2, guide);
+      setExtraGuide_(key2, slot, guide);
       bumpCacheVersion_();   // the assembled schedule (assigned array) changed -> next read rebuilds
-      return { ok: true, assigned: guide || '', slot: 2 };
+      return { ok: true, assigned: guide || '', slot: slot };
     }
     const out = writeAssignmentToGrid_(language, dateKey, time, isPriv, privIndex, guide, isSf);
     // Mirror the assignment onto the feed's Guide column so the portal can read it
@@ -2329,18 +2340,26 @@ function apiSave_(p) {
   const day = d.day || dayNameFromKey_(d.dateKey);
   const timeLabel = d.timeLabel || d.time || '';
 
-  // TWO-GUIDE SPLIT: on a full tour each guest is checked in under guide 1 or guide 2
-  // (the 1/2 buttons -> b.guideIndex). Each guide is paid for the guests THEY checked
-  // in, so a guest's ledger row goes to THAT guide's tab. guide 1 = targetGuide;
-  // guide 2 = d.secondGuide (only if it's a real guide). Single-guide tours send no
-  // guideIndex, so everything stays on targetGuide, exactly as before.
-  const secondGuide = String(d.secondGuide || '').trim();
-  const g2valid = !!(secondGuide && findGuideByName_(secondGuide));
-  // On a 2-guide tour, slot 1 pays the PRIMARY guide (d.guide) — not whoever saved —
-  // so a co-guide (slot 2) checking in a slot-1 guest still credits the right tab.
-  // On a single-guide tour this is targetGuide, so behaviour is unchanged.
+  // N-GUIDE SPLIT: on a full tour each guest is checked in under guide 1..4 (the 1/2/3/4
+  // buttons -> b.guideIndex). Each guide is paid for the guests THEY checked in, so a
+  // guest's ledger row goes to THAT guide's tab. guide 1 = the PRIMARY (d.guide); guides
+  // 2..4 = d.extraGuides (each only if it's a real guide). Single-guide tours send no
+  // extras and no guideIndex, so everything stays on targetGuide, exactly as before.
+  // Legacy clients that still send only d.secondGuide are read as a one-item extras list.
+  const rawExtras = Array.isArray(d.extraGuides) ? d.extraGuides
+                  : (d.secondGuide ? [d.secondGuide] : []);
+  const extraGuides = rawExtras.map(x => String(x || '').trim())
+                              .map(g => (g && findGuideByName_(g)) ? g : '');   // slot kept, blanked if not a real guide
+  const anyExtra = extraGuides.some(Boolean);
+  const secondGuide = extraGuides[0] || '';          // back-compat alias (first extra = guide 2)
+  const g2valid = !!secondGuide;                     //   "
+  // On a multi-guide tour, slot 1 pays the PRIMARY guide (d.guide) — not whoever saved —
+  // so a co-guide checking in a slot-1 guest still credits the right tab. On a single-
+  // guide tour this is targetGuide, so behaviour is unchanged.
   const dGuide = String(d.guide || '').trim();
-  const primaryGuide = (g2valid && dGuide && findGuideByName_(dGuide)) ? dGuide : targetGuide;
+  const primaryGuide = (anyExtra && dGuide && findGuideByName_(dGuide)) ? dGuide : targetGuide;
+  // Ordered pay tabs by guide index: [1]=primary, [2]=g2, [3]=g3, [4]=g4.
+  const guideByIdx = [primaryGuide].concat(extraGuides);
   const byGuide = {};
   let savedCount = 0;
   (d.bookings || []).forEach(b => {
@@ -2355,7 +2374,8 @@ function apiSave_(p) {
       bookingId: b.bookingId || '', note: b.manualNote || ''
     });
     const idx = Number(b.guideIndex) || 1;
-    const bg = (idx === 2 && g2valid) ? secondGuide : primaryGuide;
+    // Pay the guide at that slot; fall back to the primary if the slot has no real guide.
+    const bg = (idx >= 2 && guideByIdx[idx - 1]) ? guideByIdx[idx - 1] : primaryGuide;
     (byGuide[bg] = byGuide[bg] || []).push(row);
     savedCount++;
   });
@@ -2397,10 +2417,13 @@ function apiSave_(p) {
         .map(b => ({ bookingId: b.bookingId, checkedIn: Math.max(0, Number(b.checkedIn || 0)) })), at);
       return 0;
     });
-    // Remember which guests went to guide 2, so a reload shows the right 1/2 button
-    // (display only — the per-guide ledger tab above is the pay record).
+    // Remember which guide index (2..4) each guest went to, so a reload shows the right
+    // 1/2/3/4 button (display only — the per-guide ledger tab above is the pay record).
+    // Only a slot backed by a real guide is stored; anything else clears to guide 1.
     (d.bookings || []).filter(b => b.checked && b.bookingId).forEach(b => {
-      setCheckinGuide2_(b.bookingId, d.dateKey, (Number(b.guideIndex) || 1) === 2 && g2valid);
+      const idx = Number(b.guideIndex) || 1;
+      const keep = (idx >= 2 && idx <= 4 && extraGuides[idx - 2]) ? idx : 1;
+      setCheckinGuideIdx_(b.bookingId, d.dateKey, keep);
     });
     // (The Ledger History tab is a booking-driven roster of every tour — all booked
     // guests, unassigned tours included — so it is built by the hourly
@@ -3354,12 +3377,14 @@ function apiHistory_(p) {
         checked: isCk,
         checkedIn: feedCk ? Number(b.feedCheckedIn) : (ck ? Number(ck.n) : Number(b.guests || 0)),
         checkedAt: feedCk ? String(b.feedCheckedAt || '') : (ck ? (ck.at || '') : ''),
-        guideIndex: g2ck[b.bookingId] ? 2 : 1
+        guideIndex: g2ck[b.bookingId] || 1
       };
     });
     const bGuests = bookings.reduce((s, b) => s + Number(b.guests || 0), 0);
     const bChildren = bookings.reduce((s, b) => s + Number(b.children || 0), 0);
-    const full = !shift.private && fullTourCount_(bGuests, bChildren) >= PORTAL.TOUR_FULL_THRESHOLD;   // children free up to 5, then half each
+    const fullCount = shift.private ? 0 : fullTourCount_(bGuests, bChildren);   // children free up to 5, then half each
+    const full = fullCount >= PORTAL.TOUR_FULL_THRESHOLD;
+    const guidesWanted = full ? guidesWantedFor_(fullCount) : 1;   // 20->2, 40->3, 60->4
     const id = key + '|' + variantKey_(shift.sfExt, shift.private, shift.privIndex);
     return {
       id, dateKey: shift.dateKey, dateText: shift.dateText, day: shift.day,
@@ -3370,8 +3395,11 @@ function apiHistory_(p) {
       sfExt: !!shift.sfExt, tourName: shift.tourName || (shift.sfExt ? 'SF' : '3h'),
       bookedGuests: bGuests, bookedChildren: bChildren,
       checkedGuests: bookings.reduce((s, b) => s + (b.checked ? Number(b.checkedIn || 0) : 0), 0),
-      full, needsSecondGuide: false,
+      full, needsSecondGuide: false,          // History is retrospective — no "assign a guide" prompt
+      needsMoreGuides: false,
+      guidesWanted: guidesWanted,             // still sent so the N-way check-in split renders here
       secondGuide: shift.secondGuide || '',
+      extraGuides: shift.extraGuides || [],
       noShow: !!shift.noShow, noShowGuide: shift.noShowGuide || '',
       bookings
     };
@@ -3720,31 +3748,57 @@ function secondGuidesMap_() {
   if (typeof __RRX !== 'undefined' && __RRX) __RRX.secondGuides = o;
   return o;
 }
-function setSecondGuide_(key, guide) {
+// Normalise one overlay value to an EXTRA-guides array [g2, g3, g4] (slots 2..4).
+// Legacy value is a single name string (= one 2nd guide); a newer value is already an
+// array. Trailing empties are trimmed; the result never includes guide 1 (slot 1 lives
+// in the grid, not here).
+function extraGuidesFromVal_(val) {
+  let arr;
+  if (Array.isArray(val)) arr = val.slice();
+  else if (val) arr = [val];                               // legacy single 2nd guide
+  else arr = [];
+  arr = arr.map(x => String(x || '').trim());
+  while (arr.length && !arr[arr.length - 1]) arr.pop();    // drop trailing empties
+  return arr;
+}
+// Set the guide in ONE extra slot (slot 2, 3 or 4) for a shift. Stored as an array in
+// the same PORTAL_SECOND_GUIDES overlay; slot N -> index N-2. Clearing a slot blanks it
+// (keeping earlier slots), then trailing empties are trimmed and an empty entry removed.
+function setExtraGuide_(key, slot, guide) {
+  const idx = (Number(slot) || 2) - 2;
+  if (idx < 0 || idx > 2) return;                          // only slots 2..4
   try {
     const p = PropertiesService.getScriptProperties();
     let o = {}; try { o = JSON.parse(p.getProperty('PORTAL_SECOND_GUIDES') || '{}') || {}; } catch (e) { o = {}; }
     if (!o || typeof o !== 'object') o = {};
     const today = todayKey_();
     Object.keys(o).forEach(k => { if (String(k).split('|')[0] < today) delete o[k]; });   // prune past
-    if (guide) o[key] = String(guide); else delete o[key];
+    const arr = extraGuidesFromVal_(o[key]);
+    while (arr.length <= idx) arr.push('');                 // pad so idx exists
+    arr[idx] = String(guide || '').trim();
+    while (arr.length && !arr[arr.length - 1]) arr.pop();   // re-trim trailing empties
+    if (arr.length) o[key] = arr; else delete o[key];
     p.setProperty('PORTAL_SECOND_GUIDES', JSON.stringify(o));
     if (typeof __RRX !== 'undefined' && __RRX) __RRX.secondGuides = o;
-  } catch (e) { /* best-effort; a missed write only means the 2nd guide must be re-picked */ }
+  } catch (e) { /* best-effort; a missed write only means the extra guide must be re-picked */ }
 }
-// Append the manager-chosen second guide to each matching GROUP shift. Runs AFTER
-// applyWeeklyDefaults_ so guide 1 is already in place; guide 2 becomes `secondGuide` and
-// (if not already present) assigned[1], so the co-guide sees the tour too.
+// Back-compat shim: the full-tour SECOND guide is just slot 2.
+function setSecondGuide_(key, guide) { setExtraGuide_(key, 2, guide); }
+// Append the manager-chosen EXTRA guides (slots 2..4) to each matching GROUP shift.
+// Runs AFTER applyWeeklyDefaults_ so guide 1 is already in place; the extras become
+// `extraGuides` (and `secondGuide` = the first, for back-compat) and are appended to
+// `assigned` so each co-guide also SEES the tour. Private tours never get extra guides.
 function applySecondGuideOverlay_(schedule) {
   const map = secondGuidesMap_();
   if (!map || !Object.keys(map).length) return;
   schedule.forEach(s => {
-    if (s.private) return;                                 // private tours never get a 2nd guide
-    const g2 = map[shiftKeyFull_(s)];
-    if (!g2) return;
-    s.secondGuide = g2;
+    if (s.private) return;                                 // private tours never get extra guides
+    const extras = extraGuidesFromVal_(map[shiftKeyFull_(s)]).filter(Boolean);
+    if (!extras.length) return;
+    s.extraGuides = extras;
+    s.secondGuide = extras[0] || '';                       // back-compat single field
     if (!s.assigned) s.assigned = [];
-    if (!s.assigned.some(a => sameName_(a, g2))) s.assigned.push(g2);
+    extras.forEach(g => { if (!s.assigned.some(a => sameName_(a, g))) s.assigned.push(g); });
   });
 }
 
@@ -3754,7 +3808,9 @@ function applySecondGuideOverlay_(schedule) {
  * right button active (the feed M/N is guide-agnostic). Same Script-Property pattern
  * as the second guide / cleared slots. Value = the booking's dateKey (for pruning).
  * Guide 1 is the default, so only guide-2 guests are stored. */
-function checkinGuide2Set_() {
+// Raw overlay of which GUIDE INDEX (2..4) checked a party in, so a reload restores the
+// right 1/2/3/4 button. Value is "idx|dateKey" (newer) or a bare dateKey (legacy = idx 2).
+function checkinGuideIdxRaw_() {
   if (typeof __RRX !== 'undefined' && __RRX && __RRX.ckG2) return __RRX.ckG2;
   let o = {};
   try { o = JSON.parse(PropertiesService.getScriptProperties().getProperty('PORTAL_CHECKIN_GUIDE2') || '{}') || {}; }
@@ -3763,20 +3819,45 @@ function checkinGuide2Set_() {
   if (typeof __RRX !== 'undefined' && __RRX) __RRX.ckG2 = o;
   return o;
 }
-function setCheckinGuide2_(bookingId, dateKey, isG2) {
+// bookingId -> guide index (2..4) for parties checked in under an EXTRA guide. A bare
+// date-string value is the legacy "checked in under guide 2" marker, so it reads as 2.
+function checkinGuideIdxSet_() {
+  const raw = checkinGuideIdxRaw_();
+  const out = {};
+  Object.keys(raw).forEach(id => {
+    const v = String(raw[id] || '');
+    const m = v.indexOf('|');
+    const idx = m > 0 ? (Number(v.slice(0, m)) || 2) : 2;   // "idx|date" -> idx; bare date -> 2
+    if (idx >= 2 && idx <= 4) out[id] = idx;
+  });
+  return out;
+}
+// Back-compat: the old call site asked "is this booking checked in under guide 2?".
+function checkinGuide2Set_() { return checkinGuideIdxSet_(); }
+// Record (or clear) which guide index checked a party in. idx <= 1 clears the overlay
+// (guest is on guide 1 — the default), idx 2..4 stores "idx|dateKey".
+function setCheckinGuideIdx_(bookingId, dateKey, idx) {
   const id = String(bookingId || '').trim();
   if (!id) return;
+  const n = Number(idx) || 1;
   try {
     const p = PropertiesService.getScriptProperties();
     let o = {}; try { o = JSON.parse(p.getProperty('PORTAL_CHECKIN_GUIDE2') || '{}') || {}; } catch (e) { o = {}; }
     if (!o || typeof o !== 'object') o = {};
     const today = todayKey_();
-    Object.keys(o).forEach(k => { if (String(o[k] || '') < today) delete o[k]; });   // prune past
-    if (isG2) o[id] = String(dateKey || today); else delete o[id];
+    // Prune past: value may be "idx|date" or a bare date — compare the date part.
+    Object.keys(o).forEach(k => {
+      const v = String(o[k] || ''); const m = v.indexOf('|');
+      const d = m > 0 ? v.slice(m + 1) : v;
+      if (d < today) delete o[k];
+    });
+    if (n >= 2 && n <= 4) o[id] = n + '|' + String(dateKey || today); else delete o[id];
     p.setProperty('PORTAL_CHECKIN_GUIDE2', JSON.stringify(o));
     if (typeof __RRX !== 'undefined' && __RRX) __RRX.ckG2 = o;
-  } catch (e) { /* best-effort; a miss only means a reload may show the wrong 1/2 button until re-tapped (pay is correct in the ledger) */ }
+  } catch (e) { /* best-effort; a miss only means a reload may show the wrong 1/2/3/4 button until re-tapped (pay is correct in the ledger) */ }
 }
+// Back-compat shim for the old boolean API (true = guide 2, false = guide 1).
+function setCheckinGuide2_(bookingId, dateKey, isG2) { setCheckinGuideIdx_(bookingId, dateKey, isG2 ? 2 : 1); }
 
 /* FULL NO-SHOW overlay. When nobody in a tour's group turns up, the guide who ran
  * it is still owed a flat €10 (PORTAL.NO_SHOW_PAY). apiNoShow_ logs that as a
@@ -4625,7 +4706,9 @@ function portalPublicReadModel_(schedule, bookingsByKey, today, horizonDays) {
       const bGuests = real.reduce((s, b) => s + Number(b.guests || 0), 0);
       const bChildren = real.reduce((s, b) => s + Number(b.children || 0), 0);
       const checkedGuests = real.reduce((s, b) => s + (b.feedCheckedIn != null ? Number(b.feedCheckedIn) : 0), 0);
-      const full = !shift.private && !!overloaded[shiftKeyFull_(shift)];
+      const fullCount = shift.private ? 0 : (Number(overloaded[shiftKeyFull_(shift)]) || 0);
+      const full = fullCount >= PORTAL.TOUR_FULL_THRESHOLD;
+      const guidesWanted = full ? guidesWantedFor_(fullCount) : 1;   // 20->2, 40->3, 60->4
       return {
         id: key + '|' + variantKey_(shift.sfExt, shift.private, shift.privIndex),
         dateKey: shift.dateKey, dateText: shift.dateText, day: shift.day,
@@ -4637,7 +4720,10 @@ function portalPublicReadModel_(schedule, bookingsByKey, today, horizonDays) {
         bookedGuests: bGuests, bookedChildren: bChildren, checkedGuests: checkedGuests,
         booked: real.length,
         full: full, needsSecondGuide: full && (shift.assigned || []).length < 2,
-        secondGuide: shift.secondGuide || '', noShow: !!shift.noShow, noShowGuide: shift.noShowGuide || ''
+        needsMoreGuides: full && (shift.assigned || []).length < guidesWanted,
+        guidesWanted: guidesWanted,
+        secondGuide: shift.secondGuide || '', extraGuides: shift.extraGuides || [],
+        noShow: !!shift.noShow, noShowGuide: shift.noShowGuide || ''
       };
     });
   return { v: 1, builtAt: Date.now(),
@@ -5983,6 +6069,18 @@ function fullTourCount_(adults, children) {
   return a + (c > 5 ? c * 0.5 : 0);
 }
 
+// How many guides a GROUP tour wants for a given head-count (fullTourCount_). One guide
+// up to the cap, then one more guide per full cap thereafter: 20->2, 40->3, 60->4, and
+// capped at 4 (a 60+ tour just stays at "wants 4"). The tier width is the full-tour cap
+// (TOUR_FULL_THRESHOLD, 20), so this and the booking project's capacity email agree.
+// MUST match booking's guidesWantedFor_ (duplicated across projects — edit both).
+function guidesWantedFor_(count) {
+  const cap = Number(PORTAL.TOUR_FULL_THRESHOLD) || 20;
+  const n = Number(count || 0);
+  if (n < cap) return 1;
+  return Math.min(4, Math.floor(n / cap) + 1);
+}
+
 // Work out which cards should show the red "Full" outline. The twist: one guide
 // can lead two tours that overlap (10:00 + 10:30 run at the same time), and then
 // the 20-cap applies to the COMBINED crowd, so both cards go full together.
@@ -6020,8 +6118,11 @@ function overloadedShiftKeys_(schedule, bookingsByKey) {
       });
     }
 
-    // At or over the cap -> this card is full.
-    if (combined >= PORTAL.TOUR_FULL_THRESHOLD) out[it.key] = true;
+    // At or over the cap -> this card is full. Store the COMBINED head-count (not just
+    // a flag) so each card can work out how many guides it wants: 20->2, 40->3, 60->4
+    // (guidesWantedFor_). A count >= 20 is still truthy, so `!!overloaded[key]` is
+    // unchanged for every existing "is it full?" caller.
+    if (combined >= PORTAL.TOUR_FULL_THRESHOLD) out[it.key] = combined;
   });
   return out;
 }

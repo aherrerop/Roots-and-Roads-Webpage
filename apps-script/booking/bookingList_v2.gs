@@ -4267,6 +4267,17 @@ function fullTourCount_(adults, children) {
   return a + (c > 5 ? c * 0.5 : 0);
 }
 
+// How many guides a GROUP tour wants for a given head-count: one up to the cap, then one
+// more per full cap (20->2, 40->3, 60->4), capped at 4. Tier width = the full-tour cap,
+// so this and the guide portal's red "Full" outline / assign rows agree. MUST match the
+// control project's guidesWantedFor_ (duplicated across projects — edit both).
+function guidesWantedFor_(count) {
+  const cap = Number(RNR.TOUR_FULL_THRESHOLD) || 20;
+  const n = Number(count || 0);
+  if (n < cap) return 1;
+  return Math.min(4, Math.floor(n / cap) + 1);
+}
+
 // Email management the moment an upcoming group tour reaches the people cap so they
 // can close it (pause availability on the platforms/website) or add a second guide.
 // Fires once per tour — alerted tours are remembered in a Script Property and only
@@ -4283,12 +4294,20 @@ function capacityAlerts_() {
     const g = groups[key];
     // Cap = adults + half each child once there are >5 children (fullTourCount_) —
     // SAME rule as the guide portal's red "Full" outline, so the email and the
-    // portal always agree.
-    if (fullTourCount_(g.adults, g.children) >= THRESH) {
-      if (prev[key] == null) crossed.push(g);                 // was below the cap / unseen -> just crossed it
-      next[key] = fullTourCount_(g.adults, g.children);       // remember we've alerted at this level
+    // portal always agree. The guide TIER (how many guides it wants) escalates: 20->2,
+    // 40->3, 60->4. We alert each time a tour crosses into a HIGHER tier, so a 40-person
+    // tour that already alerted at 20 gets a fresh "add a 3rd guide" email.
+    const cnt = fullTourCount_(g.adults, g.children);
+    const want = guidesWantedFor_(cnt);                        // 1..4
+    if (want >= 2) {
+      // Legacy state stored a raw head-count (>4); convert it to the tier it implies so
+      // we don't spuriously re-alert after this change ships.
+      let pv = Number(prev[key]) || 0;
+      const prevTier = pv > 4 ? guidesWantedFor_(pv) : pv;
+      if (want > prevTier) { g.guidesWanted = want; crossed.push(g); }   // crossed into a higher tier
+      next[key] = want;                                        // remember the tier we've alerted at
     }
-    // below the cap -> not carried into `next`, so a later refill re-alerts
+    // below the cap (want 1) -> not carried into `next`, so a later refill re-alerts
   });
   if (crossed.length) {
     crossed.sort((a, b) => (a.dateKey + a.time).localeCompare(b.dateKey + b.time));
@@ -4308,18 +4327,32 @@ function capacityAlerts_() {
 function sendCapacityAlertEmail_(g, thresh) {
   const sfTag = g.variant === 'SF' ? ' · SF' : '';
   const kids = g.children ? ' +' + g.children + 'k' : '';
+  const want = Number(g.guidesWanted) || 2;                     // 2nd at 20, 3rd at 40, 4th at 60
   const subject = '🔴 ' + g.language + sfTag + ' · ' + tourDayLabel_(g.dateKey) + ' ' + g.time +
-                  ' · FULL ' + g.adults + ' adults' + kids + ' — close or add 2nd guide';
+                  ' · FULL ' + g.adults + ' adults' + kids + ' — close or add ' + ordinal_(want) + ' guide';
   MailApp.sendEmail({ to: RNR.INTERNAL_ALERT_TO, subject: subject, body: capacityAlertBody_(g, thresh) });
+}
+// "2nd" / "3rd" / "4th" for the guide number in alerts.
+function ordinal_(n) {
+  const k = Number(n) || 0;
+  return k === 2 ? '2nd' : k === 3 ? '3rd' : k === 4 ? '4th' : (k + 'th');
 }
 
 // Build the plain-text body of a single-tour alert: what to do, the tour line,
 // adults/children, assigned guide, the per-source and per-booking breakdown, and
 // the machine-readable removal marker cleanupExpiredCapacityAlerts_ reads back.
 function capacityAlertBody_(g, thresh) {
+  const want = Number(g.guidesWanted) || 2;
+  const cnt = fullTourCount_(g.adults, g.children);
   const L = [];
-  L.push('This tour has reached the ' + thresh + '-person cap (children are free up to 5, then each counts as half an adult).');
-  L.push('CLOSE it (pause its availability on the platforms / website) OR schedule a second guide.');
+  if (want <= 2) {
+    L.push('This tour has reached the ' + thresh + '-person cap (children are free up to 5, then each counts as half an adult).');
+    L.push('CLOSE it (pause its availability on the platforms / website) OR schedule a second guide.');
+  } else {
+    // 40 -> 3rd guide, 60 -> 4th: it already has lower-tier guides; now it wants one more.
+    L.push('This tour has grown to ' + cnt + ' (cap ' + thresh + '; children free up to 5, then half each) — it now wants ' + want + ' guides.');
+    L.push('CLOSE it (pause its availability on the platforms / website) OR schedule a ' + ordinal_(want) + ' guide.');
+  }
   L.push('');
   L.push('Tour:    ' + tourDayLabel_(g.dateKey) + ' at ' + g.time +
          '  (' + g.language + (g.variant === 'SF' ? ' · Sagrada exterior' : '') + ')');
@@ -4335,7 +4368,7 @@ function capacityAlertBody_(g, thresh) {
   g.bookings.slice().sort((a, b) => b.people - a.people)
     .forEach(b => L.push('  ' + (b.name || '(no name)') + ' — ' + b.people + ' (' + (b.source || '?') + ')'));
   L.push('');
-  L.push('You will not be alerted again for this tour unless it drops below ' + thresh + ' and fills up again.');
+  L.push('You will not be alerted again for this tour unless it grows enough to want ANOTHER guide (40 → 3rd, 60 → 4th), or it drops below ' + thresh + ' and fills up again.');
   L.push('');
   // Machine-readable (and human) marker: cleanupExpiredCapacityAlerts_ reads the
   // ISO date + time back from here and trashes this alert once the tour has run.
@@ -4347,12 +4380,13 @@ function capacityAlertBody_(g, thresh) {
 // of separate emails. Carries one removal marker per tour so the cleanup sweep can
 // trash the digest once every tour it covers has run.
 function sendCapacityDigestEmail_(list, thresh) {
-  const subject = '🔴 ' + list.length + ' tours full (' + thresh + '+) — close or add a 2nd guide';
+  const subject = '🔴 ' + list.length + ' tours full (' + thresh + '+) — close or add a guide';
   const blocks = list.map(g => {
     const sfTag = g.variant === 'SF' ? ' · SF' : '';
+    const want = Number(g.guidesWanted) || 2;
     return '• ' + g.language + sfTag + ' · ' + tourDayLabel_(g.dateKey) + ' ' + g.time +
            ' — ' + g.adults + ' adults (+' + g.children + ' children, ' + g.people + ' total)' +
-           ' — guide: ' + (g.guide || 'none');
+           ' — add ' + ordinal_(want) + ' guide — guide: ' + (g.guide || 'none');
   });
   // One removal marker per tour (ISO date + time): cleanupExpiredCapacityAlerts_
   // reads these and trashes the digest once EVERY tour it covers has run.
