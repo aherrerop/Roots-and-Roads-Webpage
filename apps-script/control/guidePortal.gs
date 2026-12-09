@@ -3413,61 +3413,73 @@ function apiHistory_(p) {
 }
 
 /* ======================= MANAGERS-ONLY TOURS CALENDAR =======================
-   A compact week-grid of GUESTS PER SHIFT by language, for a manager to glance at or
-   screenshot (and send that image to guides if they want — no links, nothing shared).
-   NO guest PII: only language, time and head-count. Built LIVE from the feed over a
-   ~2-week horizon; it is a manager-only, occasional call, so it is OFF the guide hot
-   path (the reason we keep the guide load at 3 days). A shift at/over the full-tour
-   cap shows red — the SAME fullTourCount_ rule as the portal's "Full" outline. */
+   A GuruWalk-style WEEK GRID for a manager to glance at / screenshot (and send that
+   image to guides if they want — no links, nothing shared). Columns = days of the
+   week; rows = the two time slots (10:30, 15:30). Each cell holds the tours running
+   then as small tiles: just the language FLAG + the guest count (no language name).
+   Private tours and the Sagrada-exterior (SF) tour are NOT shown. A tile at/over the
+   full-tour cap shows red — the SAME fullTourCount_ rule as the portal's "Full" badge.
+   NO guest PII: only flag, time and head-count. Manager-only + occasional, so it is
+   OFF the guide hot path. */
 function apiCalendar_(p) {
   const gate = requireManagerToken_(p);
   if (gate) return gate;                                        // managers only (or expired session)
 
   const today = todayKey_();
-  const days = Math.min(PORTAL.UPCOMING_DAYS, Math.max(1, Number(p.days) || 14));
+  const days = Math.min(PORTAL.UPCOMING_DAYS, Math.max(1, Number(p.days) || 7));   // one week by default
   const bookingsByKey = readPortalFeed_() || readBookingsIndex_();
   const schedule = assembleSchedule_(bookingsByKey, days);
   const cap = Number(PORTAL.TOUR_FULL_THRESHOLD) || 20;
   const FLAG = { english: '🇬🇧', spanish: '🇪🇸', french: '🇫🇷', german: '🇩🇪', italian: '🇮🇹' };
   const LANG_ORDER = ['English', 'Spanish', 'French', 'German', 'Italian'];
 
-  // Columns = every day across the horizon (calendar-like; empty days read blank).
+  // Columns = each day of the window.
   const dayKeys = [];
   for (let i = 0; i <= days; i++) dayKeys.push(addDaysKey_(today, i));
   const dayCols = dayKeys.map(function (k) {
     const pp = k.split('-'); const d = new Date(Number(pp[0]), Number(pp[1]) - 1, Number(pp[2]));
-    return { key: k, label: Utilities.formatDate(d, Session.getScriptTimeZone(), 'EEE d/M'),
-             weekend: (d.getDay() === 0 || d.getDay() === 6) };
+    return { key: k, dayName: Utilities.formatDate(d, Session.getScriptTimeZone(), 'EEE'),
+             label: Utilities.formatDate(d, Session.getScriptTimeZone(), 'EEE d/M'),
+             isToday: k === today, weekend: (d.getDay() === 0 || d.getDay() === 6) };
   });
 
-  // One row per (time, language, variant) that appears; each cell = people + full flag.
-  const rowMeta = {}; const cell = {};
+  // Rows = time slots. Seed the two canonical slots so they always show, then add any
+  // other time that appears (never hide a shift). The 4 PM (16:00) slot is being phased
+  // out, so its guests are FOLDED into the 3:30 PM (15:30) row — no separate 4 PM row.
+  // We accumulate adults/children per (slot, day, language) so same-language shifts (and
+  // a 3:30 + a folded 4:00) ADD UP into one tile, with "full" recomputed on the total.
+  const slotTime = { 630: '10:30', 930: '15:30' };              // 10:30 AM + 3:30 PM
+  const grid = {};
   schedule.forEach(function (s) {
-    if (s.private) return;                                       // private tours are off the grid
+    if (s.private || s.sfExt) return;                            // no private, no Sagrada (SF)
     const bk = bookingsForShift_(bookingsByKey, s);
     const adults = bk.reduce(function (a, b) { return a + Number(b.guests || 0); }, 0);     // b.guests = adults
     const children = bk.reduce(function (a, b) { return a + Number(b.children || 0); }, 0);
-    const variant = s.sfExt ? 'SF' : '3h';
-    const rk = s.minutes + '|' + String(s.language || '').toLowerCase() + '|' + variant;
-    if (!rowMeta[rk]) {
-      const flag = FLAG[String(s.language || '').toLowerCase()] || '';
-      rowMeta[rk] = { key: rk, minutes: s.minutes, time: s.time, language: s.language, variant: variant,
-                      label: (flag ? flag + ' ' : '') + s.language + (variant === 'SF' ? ' · Sagrada' : '') };
-    }
-    (cell[rk] = cell[rk] || {})[s.dateKey] = { people: adults + children, full: fullTourCount_(adults, children) >= cap };
+    const slotMin = (s.minutes === 960) ? 930 : s.minutes;       // 16:00 → 15:30 (phasing out 4 PM)
+    if (slotMin !== 960) slotTime[slotMin] = (slotMin === 930) ? '15:30' : s.time;
+    const byDate = grid[slotMin] || (grid[slotMin] = {});
+    const byLang = byDate[s.dateKey] || (byDate[s.dateKey] = {});
+    const lk = String(s.language || '').toLowerCase();
+    const t = byLang[lk] || (byLang[lk] = { lang: s.language, flag: FLAG[lk] || '', adults: 0, children: 0 });
+    t.adults += adults; t.children += children;
   });
 
+  // Collapse each cell's per-language totals into sorted flag+count tiles.
   const langIdx = function (l) { const i = LANG_ORDER.indexOf(l); return i < 0 ? 99 : i; };
-  const rows = Object.keys(rowMeta).map(function (k) { return rowMeta[k]; }).sort(function (a, b) {
-    return (a.minutes - b.minutes) || (langIdx(a.language) - langIdx(b.language)) ||
-           (a.variant === b.variant ? 0 : (a.variant === '3h' ? -1 : 1));
-  }).map(function (r) {
-    return { label: r.label, time: r.time, timeLabel: to12h_(r.time), language: r.language, variant: r.variant,
-             cells: dayKeys.map(function (dk) { return (cell[r.key] || {})[dk] || null; }) };
+  Object.keys(grid).forEach(function (m) {
+    Object.keys(grid[m]).forEach(function (dk) {
+      grid[m][dk] = Object.keys(grid[m][dk]).map(function (lk) {
+        const t = grid[m][dk][lk];
+        return { lang: t.lang, flag: t.flag, people: t.adults + t.children, full: fullTourCount_(t.adults, t.children) >= cap };
+      }).sort(function (a, b) { return langIdx(a.lang) - langIdx(b.lang); });
+    });
   });
+
+  const slots = Object.keys(slotTime).map(Number).sort(function (a, b) { return a - b; })
+    .map(function (m) { return { minutes: m, time: slotTime[m], label: to12h_(slotTime[m]) }; });
 
   return { ok: true, manager: true, calendar: true, today: today, horizonDays: days, cap: cap,
-           days: dayCols, rows: rows,
+           days: dayCols, slots: slots, grid: grid,
            now: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'HH:mm:ss') };
 }
 

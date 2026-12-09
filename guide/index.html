@@ -62,21 +62,24 @@
   .histhdr h2{font-size:22px;font-weight:800;margin:0}
   .histhdr .sub{font-size:12px;color:var(--muted);margin-top:2px}
   .histclose{background:var(--ink);color:#fff;border:none;border-radius:999px;padding:8px 16px;font-weight:800;cursor:pointer}
-  /* Managers-only Calendar grid: guests per shift (rows) × day (columns). The header
-     row and the shift-label column are sticky so it reads while scrolling; red = full. */
+  /* Managers-only Calendar: GuruWalk-style week grid — days (columns) × time slots
+     (rows). Each cell holds flag+guest-count tiles; a full tile is red. The header row
+     and the time-label column are sticky so it reads while scrolling / screenshotting. */
   #calendarView .histwrap{max-width:1000px}
   .calscroll{overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid #e6e8ec;border-radius:10px}
   .caltab{border-collapse:collapse;font-size:12px;width:max-content;min-width:100%;background:#fff}
-  .caltab th,.caltab td{border:1px solid #e9ebef;padding:7px 9px;text-align:center;white-space:nowrap}
+  .caltab th{border:1px solid #e9ebef;padding:7px 9px;text-align:center;white-space:nowrap}
+  .caltab td{border:1px solid #e9ebef;padding:4px;text-align:center;vertical-align:top;min-width:78px}
   .caltab thead th{position:sticky;top:0;background:#1a2b49;color:#fff;font-weight:700;z-index:2}
-  .caltab .calcorner{left:0;z-index:3}
-  .caltab .callbl{position:sticky;left:0;background:#f3f5f8;text-align:left;font-weight:700;z-index:1;min-width:160px}
-  .caltab .calnum{font-weight:700;font-variant-numeric:tabular-nums}
-  .caltab .calfull{background:#fdecec;color:#c0392b;border:2px solid #dc2626;font-weight:800}
+  .caltab .calcorner{left:0;z-index:3;background:#1a2b49}
+  .caltab .callbl{position:sticky;left:0;background:#f3f5f8;text-align:right;font-weight:800;z-index:1;white-space:nowrap;vertical-align:middle}
+  .caltab .caltoday{background:#eaf0ff}
+  .caltab thead th.caltoday{background:#2547a0}
   .caltab .calwknd{background:#f7f9fb}
-  .caltab tbody tr:nth-child(even) td{background:#fcfcfd}
-  .caltab tbody tr:nth-child(even) .callbl{background:#eef1f5}
-  .callegend{font-size:12px;color:var(--muted);margin:10px 2px 0}
+  .caltile{display:inline-flex;align-items:center;gap:4px;background:#eef2f7;border:1px solid #e1e6ee;border-radius:8px;padding:3px 7px;margin:2px;line-height:1.1}
+  .caltile .calflag{font-size:14px}
+  .caltile b{font-variant-numeric:tabular-nums;font-weight:800}
+  .caltile.calfull{background:#fdecec;color:#c0392b;border:2px solid #dc2626}
   /* History month picker + read-only badge. */
   .histctrls{display:flex;align-items:center;gap:8px}
   .histmonth{font-size:13px;font-weight:700;color:#2547a0;background:#eef2fb;border:1px solid #d3ddf2;border-radius:9px;padding:7px 10px;cursor:pointer}
@@ -1996,25 +1999,27 @@ async function calendarRefresh(){
     if(r && /expired/i.test(r.error||"")){ store.token=""; store.cache=null; location.reload(); return; }
     $("calendarPane").innerHTML='<div class="empty">'+esc((r&&r.error)||"Could not load the calendar.")+'</div>'; return;
   }
-  const sub=$("calSub"); if(sub) sub.innerHTML='Guests per shift · red = full ('+esc(r.cap)+'+)'+(r.now?' · updated '+esc(r.now):'');
+  const sub=$("calSub"); if(sub) sub.innerHTML=r.now?'updated '+esc(r.now):'';
   renderCalendar(r);
 }
 function renderCalendar(r){
-  const pane=$("calendarPane"); const rows=r.rows||[], days=r.days||[];
-  if(!rows.length){ pane.innerHTML='<div class="empty">No tours scheduled in the next '+esc(r.horizonDays)+' days.</div>'; return; }
-  let h='<div class="calscroll"><table class="caltab"><thead><tr><th class="calcorner">Shift</th>';
-  days.forEach(d=>{ h+='<th class="'+(d.weekend?'calwknd':'')+'">'+esc(d.label)+'</th>'; });
+  const pane=$("calendarPane"); const days=r.days||[], slots=r.slots||[], grid=r.grid||{};
+  if(!slots.length){ pane.innerHTML='<div class="empty">No tours scheduled in the next '+esc(r.horizonDays)+' days.</div>'; return; }
+  let h='<div class="calscroll"><table class="caltab"><thead><tr><th class="calcorner"></th>';
+  days.forEach(d=>{ h+='<th class="'+(d.weekend?'calwknd ':'')+(d.isToday?'caltoday':'')+'">'+esc(d.label)+'</th>'; });
   h+='</tr></thead><tbody>';
-  rows.forEach(row=>{
-    h+='<tr><th class="callbl">'+esc(row.timeLabel||row.time)+'  '+esc(row.label)+'</th>';
-    row.cells.forEach((c,i)=>{
-      const wk=(days[i]&&days[i].weekend)?' calwknd':'';
-      if(!c){ h+='<td class="'+wk.trim()+'"></td>'; }
-      else{ h+='<td class="calnum'+(c.full?' calfull':'')+wk+'">'+esc(c.people)+'</td>'; }
+  slots.forEach(sl=>{
+    h+='<tr><th class="callbl">'+esc(sl.label)+'</th>';
+    days.forEach(d=>{
+      const tiles=((grid[sl.minutes]||{})[d.key])||[];
+      const cls='caltd'+(d.weekend?' calwknd':'')+(d.isToday?' caltoday':'');
+      let inner='';
+      tiles.forEach(t=>{ inner+='<span class="caltile'+(t.full?' calfull':'')+'"><span class="calflag">'+esc(t.flag)+'</span><b>'+esc(t.people)+'</b></span>'; });
+      h+='<td class="'+cls+'">'+inner+'</td>';
     });
     h+='</tr>';
   });
-  h+='</tbody></table></div><div class="callegend">Each cell = guests on that shift. Red = full (needs a 2nd guide). No guest names or phones are shown.</div>';
+  h+='</tbody></table></div>';
   pane.innerHTML=h;
 }
 // "2026-10" -> "October 2026" for the picker + subtitle.

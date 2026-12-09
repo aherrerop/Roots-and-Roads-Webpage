@@ -689,16 +689,27 @@ apiTours_({ token: token, days: 10 });                        // miss (rebuild)
 check('an assign (global version bump) also invalidates it', apiTours_({ token: token, days: 10 }).timings.cache === 1, null);
 __mock.removeRealCache();
 
-console.log('--- Managers-only Calendar: guests-per-shift grid (no PII) ---');
+console.log('--- Managers-only Calendar: GuruWalk-style week grid (no PII) ---');
+// Seed a 3:30 PM (5) and a 4:00 PM (3) English shift TODAY to prove the 4 PM slot folds
+// into the 3:30 row and the counts add up (8), with no separate 4 PM row.
+const calFeed = booking.getSheetByName('Portal Feed');
+const calRow = calFeed.getLastRow() + 1;
+calFeed.getRange(calRow, 1, 2, 14).setValues([
+  [DATE, '3:30 PM', 'English', 'A', '+3460', 5, 0, 'GetYourGuide', 50, 'CAL330', '', '', '', ''],
+  [DATE, '4:00 PM', 'English', 'B', '+3461', 3, 0, 'GetYourGuide', 30, 'CAL400', '', '', '', '']]);
+__mock.PROPS['PORTAL_FEED_VER'] = 'calfold'; __mock.removeRealCache();   // force a fresh feed read
+
 const cal = apiCalendar_({ token: token, days: 14 });
 check('apiCalendar_ returns ok for the manager', !!cal && cal.ok === true && cal.calendar === true, cal && cal.error);
-const calEn = (cal.rows || []).find(row => row.time === '10:00' && row.language === 'English' && row.variant === '3h');
-check('the 10:00 English shift is a calendar row', !!calEn, (cal.rows || []).map(x => x.time + ' ' + x.language));
-const calDayIdx = (cal.days || []).findIndex(d => d.key === DATE);
-const calCell = (calEn && calDayIdx >= 0) ? calEn.cells[calDayIdx] : null;
-check('its cell today shows the shift guests, not full', !!calCell && typeof calCell.people === 'number' && calCell.people >= 2 && calCell.full === false, calCell);
-check('cells are counts only — no guest name/phone leaks', !!calEn && calEn.cells.every(c => c === null || (typeof c.people === 'number' && !('name' in c) && !('phone' in c))), calEn && calEn.cells);
-check('a row label carries the language flag', !!calEn && /English/.test(calEn.label) && /🇬🇧/.test(calEn.label), calEn && calEn.label);
+const tilesAt = (min, dk) => ((cal.grid && cal.grid[min]) || {})[dk] || [];
+const calEn10 = tilesAt(600, DATE).find(t => t.lang === 'English');
+check('the 10:00 English shift is a tile today', !!calEn10 && typeof calEn10.people === 'number' && calEn10.people >= 2, tilesAt(600, DATE));
+check('a tile carries the language FLAG and no guest PII', !!calEn10 && calEn10.flag === '🇬🇧' && !('name' in calEn10) && !('phone' in calEn10), calEn10);
+// The fold: 3:30 (5) + 4:00 (3) = 8 on the 15:30 row, and NO 16:00 row exists.
+const calEn1530 = tilesAt(930, DATE).find(t => t.lang === 'English');
+check('4 PM guests fold into 3:30 PM: 5 + 3 = 8 on the 15:30 row', !!calEn1530 && calEn1530.people === 8, calEn1530);
+check('there is NO separate 4 PM (16:00) row', !(cal.slots || []).some(s => s.minutes === 960), (cal.slots || []).map(s => s.minutes));
+check('the two canonical slots (10:30, 15:30) are always present', (cal.slots || []).some(s => s.minutes === 630) && (cal.slots || []).some(s => s.minutes === 930), (cal.slots || []).map(s => s.label));
 const calGuide = apiCalendar_({ token: makeToken_('Carlos') });
 check('a NON-manager guide is refused the calendar', !!calGuide && calGuide.ok === false && /manager/i.test(calGuide.error || ''), calGuide);
 
