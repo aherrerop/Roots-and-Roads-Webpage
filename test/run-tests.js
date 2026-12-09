@@ -33,7 +33,7 @@ const BOOKING = [
   path.join(AS, 'booking', 'bookingList_v2.gs'),
   path.join(AS, 'booking', 'websiteAvailabilityUpdate.gs'),
   path.join(AS, 'booking', 'viatorAutoClose.gs'),
-  path.join(AS, 'booking', 'calendarSheet.gs')
+  path.join(AS, 'booking', 'calendarSheet.gs')   // retired self-cleanup stub (no tests)
 ];
 
 // Each suite = [project sources, suite file].

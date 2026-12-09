@@ -284,34 +284,6 @@ GmailApp.search = _search;
 check('an expired PRIVATE alert is trashed by the shared cleanup', privPast.trashed === true, privPast.trashed);
 check('an upcoming PRIVATE alert is kept', privFuture.trashed === false, privFuture.trashed);
 
-console.log('--- Calendar sheet: guests-per-shift grid (shareable, no PII) ---');
-// Reuses the mock Portal Feed above. calendarGrid_() reads it and projects the grid
-// the shareable "Calendar" sheet is built from (language rows × day columns, counts).
-setFeed([
-  { time: '10:30 AM', lang: 'English', source: 'GetYourGuide', adults: 14 },
-  { time: '10:30 AM', lang: 'English', source: 'Viator', adults: 8 },       // EN 10:30 -> 22 guests => FULL
-  { time: '10:30 AM', lang: 'Italian', source: 'GetYourGuide', adults: 4 },
-  { time: '3:00 PM',  lang: 'French',  source: 'Viator', adults: 5, children: 1 },
-  { time: '10:30 AM', lang: 'Spanish', type: 'shift' },                     // empty slot placeholder -> 0 guests
-  { time: '10:30 AM', lang: 'German',  source: 'GetYourGuide', adults: 9, notes: 'Private group' }, // private -> off grid
-  { date: dayKey(30), time: '10:30 AM', lang: 'English', source: 'Viator', adults: 5 }  // beyond 14-day horizon
-]);
-const grid = calendarGrid_();
-const findRow = (min, lang, variant) => grid.rows.find(r => r.minutes === min && r.language === lang && r.variant === variant);
-const enRow = findRow(630, 'English', '3h');            // 10:30 = 630 minutes
-const cellEN = enRow && grid.cell[enRow.key][D];
-check('EN 10:30 cell sums all platforms (14+8 = 22 guests)', !!cellEN && cellEN.people === 22, cellEN);
-check('EN 10:30 is FULL (fullTourCount_ >= 20)', !!cellEN && fullTourCount_(cellEN.adults, cellEN.children) >= 20, cellEN);
-const itRow = findRow(630, 'Italian', '3h');
-check('Italian 10:30 is its own row with 4 guests', !!itRow && grid.cell[itRow.key][D].people === 4, itRow);
-const esRow = findRow(630, 'Spanish', '3h');
-check('an empty (placeholder) slot still shows a 0-guest cell', !!esRow && !!grid.cell[esRow.key][D] && grid.cell[esRow.key][D].people === 0, esRow);
-check('a PRIVATE shift is excluded from the grid', !findRow(630, 'German', '3h'), grid.rows.map(r => r.language));
-check('a shift beyond the horizon is excluded', !!enRow && Object.keys(grid.cell[enRow.key]).length === 1, enRow && grid.cell[enRow.key]);
-check('rows sort by time then language (English 10:30 first)', !!grid.rows[0] && grid.rows[0].minutes === 630 && grid.rows[0].language === 'English', grid.rows[0]);
-check('columns span the horizon (today .. +14 = 15 days)', grid.dates.length === 15, grid.dates.length);
-check('a row label carries the flag + language', !!enRow && /English/.test(enRow.label) && /🇬🇧/.test(enRow.label), enRow && enRow.label);
-
 console.log('=================================');
 console.log('RESULT: ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

@@ -318,6 +318,7 @@ function doGet(e) {
       case 'uncheckin': out = apiUncheckin_(p); break;
       case 'noshow': out = apiNoShow_(p); break;
       case 'history': out = apiHistory_(p); break;
+      case 'calendar': out = apiCalendar_(p); break;   // managers-only guests-per-shift grid (screenshot + share manually)
       case 'ping':   out = { ok: true, pong: true }; break;
       case 'clientlog': out = apiClientLog_(p); break;
       case 'health': out = apiHealth_(); break;
@@ -3408,6 +3409,65 @@ function apiHistory_(p) {
   return { ok: true, guide: name, manager: isManager, history: true,
            month: ym, editable: isCurrent, months: listLedgerMonths_(curYm),
            tours: tours,
+           now: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'HH:mm:ss') };
+}
+
+/* ======================= MANAGERS-ONLY TOURS CALENDAR =======================
+   A compact week-grid of GUESTS PER SHIFT by language, for a manager to glance at or
+   screenshot (and send that image to guides if they want — no links, nothing shared).
+   NO guest PII: only language, time and head-count. Built LIVE from the feed over a
+   ~2-week horizon; it is a manager-only, occasional call, so it is OFF the guide hot
+   path (the reason we keep the guide load at 3 days). A shift at/over the full-tour
+   cap shows red — the SAME fullTourCount_ rule as the portal's "Full" outline. */
+function apiCalendar_(p) {
+  const gate = requireManagerToken_(p);
+  if (gate) return gate;                                        // managers only (or expired session)
+
+  const today = todayKey_();
+  const days = Math.min(PORTAL.UPCOMING_DAYS, Math.max(1, Number(p.days) || 14));
+  const bookingsByKey = readPortalFeed_() || readBookingsIndex_();
+  const schedule = assembleSchedule_(bookingsByKey, days);
+  const cap = Number(PORTAL.TOUR_FULL_THRESHOLD) || 20;
+  const FLAG = { english: '🇬🇧', spanish: '🇪🇸', french: '🇫🇷', german: '🇩🇪', italian: '🇮🇹' };
+  const LANG_ORDER = ['English', 'Spanish', 'French', 'German', 'Italian'];
+
+  // Columns = every day across the horizon (calendar-like; empty days read blank).
+  const dayKeys = [];
+  for (let i = 0; i <= days; i++) dayKeys.push(addDaysKey_(today, i));
+  const dayCols = dayKeys.map(function (k) {
+    const pp = k.split('-'); const d = new Date(Number(pp[0]), Number(pp[1]) - 1, Number(pp[2]));
+    return { key: k, label: Utilities.formatDate(d, Session.getScriptTimeZone(), 'EEE d/M'),
+             weekend: (d.getDay() === 0 || d.getDay() === 6) };
+  });
+
+  // One row per (time, language, variant) that appears; each cell = people + full flag.
+  const rowMeta = {}; const cell = {};
+  schedule.forEach(function (s) {
+    if (s.private) return;                                       // private tours are off the grid
+    const bk = bookingsForShift_(bookingsByKey, s);
+    const adults = bk.reduce(function (a, b) { return a + Number(b.guests || 0); }, 0);     // b.guests = adults
+    const children = bk.reduce(function (a, b) { return a + Number(b.children || 0); }, 0);
+    const variant = s.sfExt ? 'SF' : '3h';
+    const rk = s.minutes + '|' + String(s.language || '').toLowerCase() + '|' + variant;
+    if (!rowMeta[rk]) {
+      const flag = FLAG[String(s.language || '').toLowerCase()] || '';
+      rowMeta[rk] = { key: rk, minutes: s.minutes, time: s.time, language: s.language, variant: variant,
+                      label: (flag ? flag + ' ' : '') + s.language + (variant === 'SF' ? ' · Sagrada' : '') };
+    }
+    (cell[rk] = cell[rk] || {})[s.dateKey] = { people: adults + children, full: fullTourCount_(adults, children) >= cap };
+  });
+
+  const langIdx = function (l) { const i = LANG_ORDER.indexOf(l); return i < 0 ? 99 : i; };
+  const rows = Object.keys(rowMeta).map(function (k) { return rowMeta[k]; }).sort(function (a, b) {
+    return (a.minutes - b.minutes) || (langIdx(a.language) - langIdx(b.language)) ||
+           (a.variant === b.variant ? 0 : (a.variant === '3h' ? -1 : 1));
+  }).map(function (r) {
+    return { label: r.label, time: r.time, timeLabel: to12h_(r.time), language: r.language, variant: r.variant,
+             cells: dayKeys.map(function (dk) { return (cell[r.key] || {})[dk] || null; }) };
+  });
+
+  return { ok: true, manager: true, calendar: true, today: today, horizonDays: days, cap: cap,
+           days: dayCols, rows: rows,
            now: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'HH:mm:ss') };
 }
 

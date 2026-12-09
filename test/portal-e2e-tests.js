@@ -689,6 +689,19 @@ apiTours_({ token: token, days: 10 });                        // miss (rebuild)
 check('an assign (global version bump) also invalidates it', apiTours_({ token: token, days: 10 }).timings.cache === 1, null);
 __mock.removeRealCache();
 
+console.log('--- Managers-only Calendar: guests-per-shift grid (no PII) ---');
+const cal = apiCalendar_({ token: token, days: 14 });
+check('apiCalendar_ returns ok for the manager', !!cal && cal.ok === true && cal.calendar === true, cal && cal.error);
+const calEn = (cal.rows || []).find(row => row.time === '10:00' && row.language === 'English' && row.variant === '3h');
+check('the 10:00 English shift is a calendar row', !!calEn, (cal.rows || []).map(x => x.time + ' ' + x.language));
+const calDayIdx = (cal.days || []).findIndex(d => d.key === DATE);
+const calCell = (calEn && calDayIdx >= 0) ? calEn.cells[calDayIdx] : null;
+check('its cell today shows the shift guests, not full', !!calCell && typeof calCell.people === 'number' && calCell.people >= 2 && calCell.full === false, calCell);
+check('cells are counts only — no guest name/phone leaks', !!calEn && calEn.cells.every(c => c === null || (typeof c.people === 'number' && !('name' in c) && !('phone' in c))), calEn && calEn.cells);
+check('a row label carries the language flag', !!calEn && /English/.test(calEn.label) && /🇬🇧/.test(calEn.label), calEn && calEn.label);
+const calGuide = apiCalendar_({ token: makeToken_('Carlos') });
+check('a NON-manager guide is refused the calendar', !!calGuide && calGuide.ok === false && /manager/i.test(calGuide.error || ''), calGuide);
+
 console.log('=================================');
 console.log('RESULT: ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

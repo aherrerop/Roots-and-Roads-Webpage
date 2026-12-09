@@ -62,6 +62,21 @@
   .histhdr h2{font-size:22px;font-weight:800;margin:0}
   .histhdr .sub{font-size:12px;color:var(--muted);margin-top:2px}
   .histclose{background:var(--ink);color:#fff;border:none;border-radius:999px;padding:8px 16px;font-weight:800;cursor:pointer}
+  /* Managers-only Calendar grid: guests per shift (rows) × day (columns). The header
+     row and the shift-label column are sticky so it reads while scrolling; red = full. */
+  #calendarView .histwrap{max-width:1000px}
+  .calscroll{overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid #e6e8ec;border-radius:10px}
+  .caltab{border-collapse:collapse;font-size:12px;width:max-content;min-width:100%;background:#fff}
+  .caltab th,.caltab td{border:1px solid #e9ebef;padding:7px 9px;text-align:center;white-space:nowrap}
+  .caltab thead th{position:sticky;top:0;background:#1a2b49;color:#fff;font-weight:700;z-index:2}
+  .caltab .calcorner{left:0;z-index:3}
+  .caltab .callbl{position:sticky;left:0;background:#f3f5f8;text-align:left;font-weight:700;z-index:1;min-width:160px}
+  .caltab .calnum{font-weight:700;font-variant-numeric:tabular-nums}
+  .caltab .calfull{background:#fdecec;color:#c0392b;border:2px solid #dc2626;font-weight:800}
+  .caltab .calwknd{background:#f7f9fb}
+  .caltab tbody tr:nth-child(even) td{background:#fcfcfd}
+  .caltab tbody tr:nth-child(even) .callbl{background:#eef1f5}
+  .callegend{font-size:12px;color:var(--muted);margin:10px 2px 0}
   /* History month picker + read-only badge. */
   .histctrls{display:flex;align-items:center;gap:8px}
   .histmonth{font-size:13px;font-weight:700;color:#2547a0;background:#eef2fb;border:1px solid #d3ddf2;border-radius:9px;padding:7px 10px;cursor:pointer}
@@ -224,6 +239,7 @@
     <div class="topbar">
       <div><h1>Tours</h1><div id="who" class="who"></div></div>
       <div class="actions">
+        <button id="calendarBtn" class="histbtn hidden" title="Guests per shift by language (managers) — screenshot it to share with guides">Calendar</button>
         <button id="historyBtn" class="histbtn hidden" title="Past tours by month (managers see all; pick a month inside)">History</button>
         <button id="logoutBtn" class="iconbtn">Log out</button>
       </div>
@@ -253,6 +269,20 @@
         </div>
       </div>
       <div id="historyPane"><div class="spin">Loading…</div></div>
+    </div>
+  </div>
+
+  <!-- MANAGER calendar overlay: guests-per-shift grid by language (no guest info).
+       Managers glance at it / screenshot it to send to guides. Opened by Calendar. -->
+  <div id="calendarView" class="histview hidden">
+    <div class="histwrap">
+      <div class="histhdr">
+        <div><h2>Calendar</h2><div class="sub" id="calSub">Loading…</div></div>
+        <div class="histctrls">
+          <button id="calCloseBtn" class="histclose">Done</button>
+        </div>
+      </div>
+      <div id="calendarPane"><div class="spin">Loading…</div></div>
     </div>
   </div>
 
@@ -330,7 +360,7 @@ const BACKUP_PORTAL_URL = "https://script.google.com/macros/s/AKfycbxzl4w3VSVj4T
 /* Bump this string on every portal deploy. It is shown at the bottom of the
    page AND used to auto-reload the phone when a newer build is live, so a fix
    can never be stuck behind a stale cached page again. */
-const PORTAL_VERSION = "2026-12-09-guide-tiers-and-row-layout";
+const PORTAL_VERSION = "2026-12-09-calendar-tab";
 
 /* Fetch our own page fresh (bypassing cache) and, if a newer version is
    deployed, reload once so the phone is always on the latest build. */
@@ -613,6 +643,8 @@ async function doLogin(){
 $("logoutBtn").onclick=()=>{ store.token=""; location.reload(); };
 $("historyBtn").onclick=()=>{ openHistory(); };
 $("histCloseBtn").onclick=()=>{ closeHistory(); };
+$("calendarBtn").onclick=()=>{ openCalendar(); };
+$("calCloseBtn").onclick=()=>{ closeCalendar(); };
 // Pick a month -> reload history for it (keeps the overlay open).
 $("histMonth").onchange=(e)=>{ HISTORY_MONTH=e.target.value||""; HISTORY_OPEN_CARDS.clear(); historyRefresh(); };
 
@@ -676,7 +708,7 @@ document.addEventListener("pointerdown", e=>{ if(e.target.closest && e.target.cl
 let MUTATING = 0;   // >0 while a write (assign/save/move/…) is in flight
 function canAutoRefresh(){
   if(!store.token || document.hidden) return false;
-  if(HISTORY_OPEN) return false;                          // the History overlay is open — don't churn under it
+  if(HISTORY_OPEN || CAL_OPEN) return false;              // an overlay (History / Calendar) is open — don't churn under it
   if(MUTATING > 0) return false;                          // never poll mid-write
   // Never re-render while the "Open a schedule" form is open — a poll would wipe
   // the half-filled new tour before it can be submitted.
@@ -1029,6 +1061,7 @@ function renderAll(r){
     renderTours(all3h, "schedPane", true); $("tabSched").textContent="3h tours";
     renderTours(allSf, "sfPane", true);    $("tabSf").textContent="SF tours";
     $("tabSf").classList.remove("hidden");
+    const cb=$("calendarBtn"); if(cb) cb.classList.remove("hidden");   // Calendar: managers only
   } else {
     renderSchedule(r.schedule||[]); $("tabSched").textContent="All guides";
     $("tabSf").classList.add("hidden");
@@ -1936,6 +1969,53 @@ function closeHistory(){
   document.documentElement.classList.remove("histopen"); document.body.classList.remove("histopen");
   $("historyPane").innerHTML="";          // drop the cards so a live poll never touches them
   HISTORY_CACHE=[]; HISTORY_OPEN_CARDS.clear();   // reopen History with everything collapsed
+}
+
+/* ===== Managers-only Calendar: guests per shift by language (screenshot to share) =====
+   A read-only grid (no guest info). Opened by the Calendar button; the live poll is
+   paused while it is open (CAL_OPEN) so nothing churns under it. */
+let CAL_OPEN=false;
+async function openCalendar(){
+  CAL_OPEN=true;
+  document.documentElement.classList.add("histopen"); document.body.classList.add("histopen");
+  $("calendarView").classList.remove("hidden");
+  $("calendarView").scrollTop=0;
+  $("calendarPane").innerHTML='<div class="spin">Loading…</div>';
+  await calendarRefresh();
+}
+function closeCalendar(){
+  CAL_OPEN=false;
+  $("calendarView").classList.add("hidden");
+  document.documentElement.classList.remove("histopen"); document.body.classList.remove("histopen");
+  $("calendarPane").innerHTML="";
+}
+async function calendarRefresh(){
+  let r; try{ r=await api("calendar",{token:store.token, days:7}); }   // one week — fits a single phone screenshot
+  catch(err){ $("calendarPane").innerHTML='<div class="loaderr"><b>Could not load the calendar.</b>Check your connection and tap Done, then Calendar again.</div>'; return; }
+  if(!r || !r.ok){
+    if(r && /expired/i.test(r.error||"")){ store.token=""; store.cache=null; location.reload(); return; }
+    $("calendarPane").innerHTML='<div class="empty">'+esc((r&&r.error)||"Could not load the calendar.")+'</div>'; return;
+  }
+  const sub=$("calSub"); if(sub) sub.innerHTML='Guests per shift · red = full ('+esc(r.cap)+'+)'+(r.now?' · updated '+esc(r.now):'');
+  renderCalendar(r);
+}
+function renderCalendar(r){
+  const pane=$("calendarPane"); const rows=r.rows||[], days=r.days||[];
+  if(!rows.length){ pane.innerHTML='<div class="empty">No tours scheduled in the next '+esc(r.horizonDays)+' days.</div>'; return; }
+  let h='<div class="calscroll"><table class="caltab"><thead><tr><th class="calcorner">Shift</th>';
+  days.forEach(d=>{ h+='<th class="'+(d.weekend?'calwknd':'')+'">'+esc(d.label)+'</th>'; });
+  h+='</tr></thead><tbody>';
+  rows.forEach(row=>{
+    h+='<tr><th class="callbl">'+esc(row.timeLabel||row.time)+'  '+esc(row.label)+'</th>';
+    row.cells.forEach((c,i)=>{
+      const wk=(days[i]&&days[i].weekend)?' calwknd':'';
+      if(!c){ h+='<td class="'+wk.trim()+'"></td>'; }
+      else{ h+='<td class="calnum'+(c.full?' calfull':'')+wk+'">'+esc(c.people)+'</td>'; }
+    });
+    h+='</tr>';
+  });
+  h+='</tbody></table></div><div class="callegend">Each cell = guests on that shift. Red = full (needs a 2nd guide). No guest names or phones are shown.</div>';
+  pane.innerHTML=h;
 }
 // "2026-10" -> "October 2026" for the picker + subtitle.
 function monthLabel(ym){
