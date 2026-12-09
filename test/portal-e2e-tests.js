@@ -32,10 +32,11 @@ const dayKey = o => { const d = new Date(); d.setDate(d.getDate() + o); return U
 
 // --- Control spreadsheet: guides (a manager + a guide) + an empty offer table.
 const control = new __mock.MockSS('control'); SpreadsheetApp._active = control;
-control.insertSheet('Guides').getRange(1, 1, 3, 11).setValues([
+control.insertSheet('Guides').getRange(1, 1, 4, 11).setValues([
   ['Guide', 'Active?', 'Seniority', 'English', 'German', 'Spanish', 'French', 'Italian', 'Manager', 'Email', 'Password'],
   ['Albert', true, 2, true, false, false, false, false, true, 'a@x.com', 'pw'],
-  ['Carlos', true, 1, true, false, false, false, false, false, 'c@x.com', 'pw']]);
+  ['Carlos', true, 1, true, false, false, false, false, false, 'c@x.com', 'pw'],
+  ['Diana', true, 1, true, false, false, false, false, false, 'd@x.com', 'pw']]);
 control.insertSheet('Weekly_Schedule').getRange(1, 1, 1, 6).setValues([
   ['Day', 'Time', 'Language', 'Guides needed', 'Active from', 'Active until']]);
 
@@ -193,6 +194,36 @@ const coSave = { dateKey: DATE, time: '14:00', timeLabel: '2:00 PM', day: dayNam
     { bookingId: 'GYGCO1', source: 'GetYourGuide', name: 'Primary Guest', guests: 2, income: 30, isPrivate: false, checked: true, checkedIn: 2, guideIndex: 1 } ] };
 apiSave_({ token: makeToken_('Carlos'), data: JSON.stringify(coSave) });   // Carlos (non-manager co-guide) saves
 check('a slot-1 guest is credited to the PRIMARY guide, not the saver', idsIn('Albert').indexOf('GYGCO1') !== -1 && idsIn('Carlos').indexOf('GYGCO1') === -1, [idsIn('Albert').indexOf('GYGCO1'), idsIn('Carlos').indexOf('GYGCO1')]);
+
+console.log('--- Escalation (3rd/4th guide): slots 3/4 overlay + N-way ledger split ---');
+// A 3rd guide (slot 3) stores in the same overlay as extraGuides[1] and joins assigned.
+const a3 = apiAssign_({ token: token, dateKey: DATE, time: '14:00', language: 'English', guide: 'Diana', slot: 3 });
+check('apiAssign_ slot 3 returns ok (slot:3)', a3 && a3.ok === true && a3.slot === 3, a3);
+const sh3 = (apiTours_({ token: token }).allTours || []).find(s => s.dateKey === DATE && s.time === '14:00' && s.language === 'English');
+check('slot 3 shows as extraGuides[1] (Diana) and joins assigned',
+  sh3 && (sh3.extraGuides || [])[1] === 'Diana' && (sh3.assigned || []).indexOf('Diana') !== -1,
+  sh3 && [sh3 && sh3.extraGuides, sh3 && sh3.assigned]);
+check('a 5th guide (slot 5) is refused (max four guides)',
+  (apiAssign_({ token: token, dateKey: DATE, time: '14:00', language: 'English', guide: 'Diana', slot: 5 }) || {}).ok === false, null);
+// The guest checked in under guide 3 needs a real booking row (so apiTours_ surfaces it on reload).
+en.getRange(en.getLastRow() + 1, 1, 1, 9).setValues([
+  ['Third-guide Guest', '+34600999000', 3, new Date(DATE + 'T12:00:00'), '2:00 PM', 'GetYourGuide', 45, 'GYG3WAY', '']]);
+// A 3-way split save: the guest under guide 3 (Diana) is paid to DIANA's tab only.
+const split3 = { dateKey: DATE, time: '14:00', timeLabel: '2:00 PM', day: dayNameFromKey_(DATE),
+  language: 'English', guide: 'Carlos', secondGuide: 'Albert', extraGuides: ['Albert', 'Diana'], bookings: [
+    { bookingId: 'GYG3WAY', source: 'GetYourGuide', name: 'Third-guide Guest', guests: 3, income: 45, isPrivate: false, checked: true, checkedIn: 3, guideIndex: 3 } ] };
+const rSplit3 = apiSave_({ token: token, data: JSON.stringify(split3) });
+check('apiSave_ 3-way split returns ok', rSplit3 && rSplit3.ok === true, rSplit3);
+check('guide 3 (Diana) ledger has the guideIndex-3 guest', idsIn('Diana').indexOf('GYG3WAY') !== -1, idsIn('Diana'));
+check('guides 1 & 2 do NOT get the guide-3 guest', idsIn('Carlos').indexOf('GYG3WAY') === -1 && idsIn('Albert').indexOf('GYG3WAY') === -1, [idsIn('Carlos').indexOf('GYG3WAY'), idsIn('Albert').indexOf('GYG3WAY')]);
+// The guide-3 marker survives a reload (the card remembers the guest under guide 3, not 2).
+const sh3ck = (apiTours_({ token: token }).allTours || []).find(s => s.dateKey === DATE && s.time === '14:00' && s.language === 'English');
+const b3 = sh3ck && sh3ck.bookings.find(b => b.bookingId === 'GYG3WAY');
+check('the card remembers the guest under guide 3 (guideIndex survives reload)', b3 && b3.guideIndex === 3, b3 && b3.guideIndex);
+// Clear slot 3 so it doesn't affect later assertions on this tour.
+apiAssign_({ token: token, dateKey: DATE, time: '14:00', language: 'English', guide: '', slot: 3 });
+const sh3c = (apiTours_({ token: token }).allTours || []).find(s => s.dateKey === DATE && s.time === '14:00' && s.language === 'English');
+check('clearing slot 3 drops Diana (slots 1 & 2 untouched)', sh3c && (sh3c.extraGuides || []).indexOf('Diana') === -1, sh3c && sh3c.extraGuides);
 
 console.log('--- Full no-show (D): flat €10 to the guide when nobody shows ---');
 en.getRange(en.getLastRow() + 1, 1, 1, 9).setValues([

@@ -720,7 +720,12 @@ function logScheduleConflicts_(controlSS, conflicts) {
     `${c.guide} locked on ${c.dateText} ${c.time} ${c.language}${c.isPrivate ? " (private)" : ""}: ${c.problems.join("; ")}`,
     ""
   ]);
-  sh.getRange(sh.getLastRow() + 1, 1, rows.length, 4).setValues(rows);
+  // NEWEST ON TOP: insert right below the frozen header (row 1) so the latest
+  // errors are the first ones a manager sees — no scrolling to the bottom. (The
+  // health/pre-flight readers that count recent errors read from row 2 downward,
+  // matching this order.)
+  sh.insertRowsAfter(1, rows.length);
+  sh.getRange(2, 1, rows.length, 4).setValues(rows);
 }
 
 
@@ -1034,7 +1039,8 @@ function safeTriggerRun_(label, fn) {
         sh.getRange(1, 1, 1, 4).setValues([["Timestamp", "Type", "Details", "Raw data"]]).setFontWeight("bold");
         sh.setFrozenRows(1);
       }
-      sh.getRange(sh.getLastRow() + 1, 1, 1, 4).setValues([[
+      sh.insertRowsAfter(1, 1);   // NEWEST ON TOP (row 2), just below the frozen header
+      sh.getRange(2, 1, 1, 4).setValues([[
         Utilities.formatDate(new Date(), "Europe/Madrid", "yyyy-MM-dd HH:mm"),
         label + " failed (transient; swallowed so the trigger does not email)",
         String(err && err.stack ? err.stack : err).slice(0, 500), ""

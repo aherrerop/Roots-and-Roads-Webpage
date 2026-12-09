@@ -532,13 +532,20 @@ function setupBookingSystem() {
 // Cheap: create the tabs if missing. No Gmail calls.
 function ensureSheets_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  ensureSheet_(ss, RNR.SHEETS.ENGLISH, RNR.ACTIVE_HEADERS);
-  ensureSheet_(ss, RNR.SHEETS.GERMAN, RNR.ACTIVE_HEADERS);
-  ensureSheet_(ss, RNR.SHEETS.SPANISH, RNR.ACTIVE_HEADERS);
-  ensureSheet_(ss, RNR.SHEETS.ITALIAN, RNR.ACTIVE_HEADERS);
-  ensureSheet_(ss, RNR.SHEETS.FRENCH, RNR.ACTIVE_HEADERS);
-  ensureSheet_(ss, RNR.SHEETS.DONE, RNR.DONE_HEADERS);
-  ensureSheet_(ss, RNR.SHEETS.ERRORS, RNR.ERROR_HEADERS);
+  // Wrap in withRetry_: these structural reads/writes are where the two logged "Service
+  // Spreadsheets failed" blips happened (Nov 5 + Nov 8) — a transient under contention (the
+  // portal reading the sheet at the same moment). One retry after a short pause clears it in
+  // the SAME run, instead of failing the whole pass and waiting for the next poll. ensureSheet_
+  // is idempotent, so re-running all seven is safe. (The split further cuts this contention.)
+  withRetry_(function () {
+    ensureSheet_(ss, RNR.SHEETS.ENGLISH, RNR.ACTIVE_HEADERS);
+    ensureSheet_(ss, RNR.SHEETS.GERMAN, RNR.ACTIVE_HEADERS);
+    ensureSheet_(ss, RNR.SHEETS.SPANISH, RNR.ACTIVE_HEADERS);
+    ensureSheet_(ss, RNR.SHEETS.ITALIAN, RNR.ACTIVE_HEADERS);
+    ensureSheet_(ss, RNR.SHEETS.FRENCH, RNR.ACTIVE_HEADERS);
+    ensureSheet_(ss, RNR.SHEETS.DONE, RNR.DONE_HEADERS);
+    ensureSheet_(ss, RNR.SHEETS.ERRORS, RNR.ERROR_HEADERS);
+  });
 }
 
 
@@ -772,6 +779,13 @@ function runBookingCore_(skipProcessed) {
     //     frequent cadence, and keeping Gmail calls off the fast run protects the daily Gmail
     //     quota (quota exhaustion stalls ALL processing).
     runPhase_('capacityAlertCleanup', cleanupExpiredCapacityAlerts_, !RNR_SKIP_PROCESSED_);
+
+    // 7c. MODIFICATION SELF-CHECK (audit-only, METHOD 2): re-read recent modification
+    //     emails and confirm each booking's live row matches what the email says it
+    //     should be. Alerts on any mismatch (wrong date/time/language/guests/children,
+    //     or a missing upcoming booking). Runs AFTER modifications + dedupe/sort so it
+    //     judges the settled sheet. Gmail-heavy (reads whole modify labels) → audit only.
+    runPhase_('reconcileModifications', reconcileModifications_, !RNR_SKIP_PROCESSED_);
 
   } catch (err) {
     // Errors are logged, never rethrown, so Google does not email failure alerts.
@@ -2734,8 +2748,21 @@ function processModificationThread_(thread, source) {
       const completedBooking = completeModifiedBookingFromExisting_(parsed.newBooking);
 
       if (isValidBooking_(completedBooking)) {
+        // DETECTION METHOD 1 (apply-time tripwire): a reschedule email lists the
+        // OLD slot first and the NEW slot last. If what we are about to write
+        // matches the PREVIOUS slot (and a different NEW slot exists), the parser
+        // grabbed the wrong value — the exact Francesco/Karim bug. Alert, and
+        // DO NOT apply or mark Processed, so the booking stays visible and retried.
+        if (modificationKeptPreviousSlot_(completedBooking, msg, source)) {
+          alertModificationSuspect_('kept the PREVIOUS date/time instead of the new one',
+            completedBooking, source, msg);
+          return false;   // leave the whole thread unprocessed — never finalise a wrong apply
+        }
         if (!isBookingCancelledByEmail_(completedBooking)) {
-          if (!isCompleted_(completedBooking)) upsertActiveBooking_(completedBooking, true, true);   // modification: lenient match
+          // Keep a SAME-DAY reschedule even if its start time already passed — today's tours show
+          // on the portal all day (tourDayIsOver_ = evening cutoff), so a tour moved to earlier
+          // today (or whose email arrives after start) must still land, not be dropped as "done".
+          if (!tourDayIsOver_(completedBooking)) upsertActiveBooking_(completedBooking, true, true);   // modification: lenient match
           moveMatchingConfirmationOutOfInbox_(completedBooking);
         } else {
           removeActiveBookingBySourceAndId_(completedBooking.source, completedBooking.bookingId);
@@ -2808,12 +2835,215 @@ function completeModifiedBookingFromExisting_(booking) {
     language: b.language || existing.language,
     source: b.source || existing.source,
     income: newIncome,
+    children: (b.children != null ? Number(b.children) : Number(existing.children || 0)),   // was dropped → a reschedule lost its children
+    notes: b.notes || existing.notes || '',
     bookingId: b.bookingId || existing.bookingId,
     hasExplicitGuests: true,
     hasExplicitDate: true,
     hasExplicitTime: true,
     hasExplicitIncome: true
   });
+}
+
+
+/******************************************************
+ * 9b. MODIFICATION SELF-CHECK (two independent detections)
+ *
+ * A modification can be marked Processed yet land the WRONG value (a reschedule
+ * that kept the previous time, a language that stayed the old one). "Processed"
+ * must be trustworthy, so two independent checks watch for exactly that:
+ *   METHOD 1 (apply-time tripwire): at the moment of applying, refuse to write a
+ *            booking that matches the email's PREVIOUS slot instead of the new.
+ *   METHOD 2 (reconcile sweep): once a day during the audit, re-read every recent
+ *            modification email, re-derive what the booking SHOULD be, and compare
+ *            it to the live row. Any mismatch is emailed to management + logged.
+ * Either one alone would have caught the Francesco Neri reschedule.
+ ******************************************************/
+
+
+// Pull every "ISO-date + clock" pair out of a modification email body, in order.
+// A reschedule lists the PREVIOUS tour first and the NEW tour last; a detail-only
+// change may carry just one. Language-independent — it reads the date+time pattern
+// itself, never a localised "Previous/New" label.
+function modificationDateTimePairs_(text) {
+  const re = /(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2}\s*(?:AM|PM)?)/ig;
+  const out = [];
+  let m;
+  while ((m = re.exec(String(text || ''))) !== null) {
+    out.push({ date: cleanText_(m[1]), time: cleanText_(m[2]) });
+  }
+  return out;
+}
+
+// Canonical compare keys so an ISO email value and a normalised sheet value match.
+function sameDateKey_(a, b) { return dateKey_(normalizeDate_(a)) === dateKey_(normalizeDate_(b)); }
+function sameTimeKey_(a, b) {
+  const x = normalizeTime_(a), y = normalizeTime_(b);
+  return Boolean(x) && x === y;
+}
+
+// METHOD 1 core: did we land on the email's PREVIOUS slot by mistake?
+// True only when the email clearly lists two DIFFERENT slots (a real reschedule),
+// the booking we built matches the FIRST (previous) one, and does NOT match the
+// LAST (new) one. Scoped to Free Tour, whose single "new state" email is where
+// this bug lives (Guruwalk/GYG/Viator carry an explicit old+new structure).
+function modificationKeptPreviousSlot_(booking, msg, source) {
+  try {
+    if (source !== RNR.SOURCE.FREETOUR) return false;
+    let text = '';
+    try { text = (msg && msg.getPlainBody && msg.getPlainBody()) || ''; } catch (e) { return false; }
+    const pairs = modificationDateTimePairs_(text);
+    if (pairs.length < 2) return false;
+
+    const prev = pairs[0];
+    const next = pairs[pairs.length - 1];
+    const prevEqualsNext = sameDateKey_(prev.date, next.date) && sameTimeKey_(prev.time, next.time);
+    if (prevEqualsNext) return false;   // not a date/time reschedule — nothing to judge here
+
+    const landedPrev = sameDateKey_(booking.date, prev.date) && sameTimeKey_(booking.time, prev.time);
+    const landedNew  = sameDateKey_(booking.date, next.date) && sameTimeKey_(booking.time, next.time);
+    return landedPrev && !landedNew;
+  } catch (e) {
+    return false;   // a detector must never block the pipeline by throwing
+  }
+}
+
+
+// METHOD 2: once a day, re-read recent FreeTour/Guruwalk modification emails,
+// re-derive the booking they SHOULD have produced, and compare to the live row.
+// Alerts (email + Errors tab) on any mismatch: wrong date/time/language/guests/
+// children, or a booking that should exist upcoming but is missing. Fire-once per
+// problem signature so a standing issue does not email every audit; it re-arms
+// when the problem set changes or clears.
+function reconcileModifications_() {
+  const sources = [
+    { label: RNR.LABELS.FREETOUR_MODIFY, source: RNR.SOURCE.FREETOUR },
+    { label: RNR.LABELS.GURUWALK_MODIFY, source: RNR.SOURCE.GURUWALK }
+  ];
+
+  const problems = [];
+
+  sources.forEach(function (cfg) {
+    let threads = [];
+    try { threads = getThreadsForce_(cfg.label) || []; } catch (e) { threads = []; }
+
+    threads.forEach(function (thread) {
+      try {
+        const msgs = thread.getMessages();
+        if (!msgs || !msgs.length) return;
+        // The LAST message is the final intended state of the booking.
+        const msg = msgs[msgs.length - 1];
+        const parsed = parseModificationMessage_(msg, cfg.source);
+        if (!parsed.newBooking) return;
+
+        const expected = completeModifiedBookingFromExisting_(parsed.newBooking);
+        if (!isValidBooking_(expected)) return;
+        if (isBookingCancelledByEmail_(expected)) return;   // meant to be gone
+        if (tourDayIsOver_(expected)) return;               // past — the portal won't show it anyway
+
+        // Never flag a booking that was later CANCELLED (a separate cancellation email
+        // legitimately removed it) as "missing" — that would be a false alarm. The
+        // cancellation cache is warm here: the audit runs cancellations before this.
+        const expId = normalizeId_(expected.bookingId);
+        const cancelled = getCancellationCache_().some(function (c) {
+          return sourcesMatchForId_(c.source, expected.source) && normalizeId_(c.bookingId) === expId;
+        });
+        if (cancelled) return;
+
+        const active = findActiveBookingById_(expected.source, expected.bookingId);
+        const detail = bookingMismatchDetail_(expected, active);
+        if (detail) {
+          problems.push({
+            source: cfg.source,
+            id: expected.bookingId,
+            subject: (thread.getFirstMessageSubject && thread.getFirstMessageSubject()) || '',
+            detail: detail
+          });
+        }
+      } catch (e) { /* one bad thread never stops the sweep */ }
+    });
+  });
+
+  handleReconcileProblems_(problems);
+  return problems;
+}
+
+// Compare the booking an email implies with the live row. Returns a human string
+// describing the first meaningful mismatch, or '' when they agree. A missing
+// upcoming booking is the worst case and is reported explicitly.
+function bookingMismatchDetail_(expected, active) {
+  if (!active) return 'MISSING from the list (should be ' + bookingBrief_(expected) + ')';
+
+  const diffs = [];
+  if (!sameDateKey_(expected.date, active.date)) diffs.push('date ' + active.date + ' ≠ ' + expected.date);
+  if (!sameTimeKey_(expected.time, active.time)) diffs.push('time ' + active.time + ' ≠ ' + expected.time);
+  if (normalizeLanguage_(expected.language) !== normalizeLanguage_(active.language))
+    diffs.push('language ' + active.language + ' ≠ ' + expected.language);
+  if (Number(expected.guests || 0) !== Number(active.guests || 0))
+    diffs.push('adults ' + active.guests + ' ≠ ' + expected.guests);
+  if (Number(expected.children || 0) !== Number(active.children || 0))
+    diffs.push('children ' + (active.children || 0) + ' ≠ ' + (expected.children || 0));
+
+  return diffs.length ? diffs.join(', ') : '';
+}
+
+function bookingBrief_(b) {
+  return [b.name, b.date, b.time, b.language,
+          (b.guests || 0) + 'p' + (b.children ? '+' + b.children + 'ch' : '')].filter(Boolean).join(' / ');
+}
+
+// Email management + log on reconcile mismatches, fire-once per problem signature.
+function handleReconcileProblems_(problems) {
+  const PROP = 'RNR_MOD_RECONCILE_SIG';
+  let sig = '';
+  try {
+    sig = (problems || []).map(function (p) { return p.source + ':' + p.id + ':' + p.detail; }).sort().join('|');
+  } catch (e) { sig = String((problems || []).length); }
+
+  let prevSig = '';
+  try { prevSig = PropertiesService.getScriptProperties().getProperty(PROP) || ''; } catch (e) {}
+  if (sig === prevSig) return;   // unchanged since last alert (incl. both empty) — stay quiet
+  try { PropertiesService.getScriptProperties().setProperty(PROP, sig); } catch (e) {}
+
+  if (!problems || !problems.length) return;   // problem set cleared — re-armed, no email
+
+  const lines = problems.map(function (p) {
+    return '• [' + p.source + ' ' + p.id + '] ' + p.detail + '  (email: ' + p.subject + ')';
+  });
+  const body =
+    problems.length + ' booking(s) do NOT match their latest modification email.\n\n' +
+    lines.join('\n') +
+    '\n\nThese were flagged by the daily modification reconcile. Check the live sheet / portal.';
+
+  try {
+    MailApp.sendEmail({
+      to: RNR.INTERNAL_ALERT_TO,
+      subject: '⚠ Booking modification mismatch (' + problems.length + ')',
+      body: body
+    });
+  } catch (e) { /* mail hiccup must never break the audit */ }
+
+  logError_('Modification reconcile mismatch (' + problems.length + ')', body, 'reconcileModifications_');
+}
+
+// Immediate alert from METHOD 1 when a wrong apply is blocked at the source.
+function alertModificationSuspect_(reason, booking, source, msg) {
+  const subject = (msg && msg.getSubject && msg.getSubject()) || '';
+  const body =
+    'A ' + source + ' modification was BLOCKED before it could save wrong data.\n\n' +
+    'Reason: ' + reason + '\n' +
+    'Booking: ' + bookingBrief_(booking) + ' [' + booking.bookingId + ']\n' +
+    'Email subject: ' + subject + '\n\n' +
+    'The thread was left UNPROCESSED so it is retried and stays visible. ' +
+    'If this is correct, fix the parser; the booking will not appear until it applies cleanly.';
+  try {
+    MailApp.sendEmail({
+      to: RNR.INTERNAL_ALERT_TO,
+      subject: '⚠ Modification blocked (wrong value) — ' + source,
+      body: body
+    });
+  } catch (e) { /* best-effort */ }
+  logError_('Modification blocked: ' + reason, body, 'alertModificationSuspect_');
 }
 
 
@@ -3814,7 +4044,64 @@ function rebuildPortalFeed_() {
     sh.getRange(2, 14, rows.length, 1).setNumberFormat('@');   // Check-in time as text
     sh.getRange(2, 1, rows.length, H.length).setValues(rows);
   }
+  // Cross-project signal to the PORTAL: write a tiny Drive "feed stamp" = a signature of WHICH
+  // bookings are now in the feed, so the portal can tell (cheaply, without opening this sheet) that
+  // a booking landed/left since it built its cached read-model file. Best-effort; never breaks the rebuild.
+  try { writePortalFeedStamp_(portalFeedSig_(rows)); } catch (e) {}
   return rows.length;
+}
+
+// Signature of the booking SET now in the feed (count + hash of sorted Booking IDs). MUST match the
+// portal's portalFeedSig_ (guidePortal.gs) exactly. Booking IDs are at col J (index 9); 'shift'
+// placeholder rows have none and are skipped.
+var PORTAL_FEED_STAMP_FNAME = 'portal-feed-stamp.json';
+function portalFeedSig_(rows) {
+  const ids = [];
+  (rows || []).forEach(function (r) { const id = String(r[9] || '').trim(); if (id) ids.push(id); });
+  ids.sort();
+  const h = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, ids.join('|')));
+  return ids.length + ':' + h;
+}
+// The guide portal may run as a DIFFERENT Google account (the "B" account on a load split). A bare
+// DriveApp.getFilesByName writes to THIS (booking) account's Drive, which that other account cannot
+// see — so the portal's new-booking guard would never observe the stamp. Write it into a SHARED-DRIVE
+// folder named by the STAMP_FOLDER_ID Script Property (the SAME id set on the portal project) so both
+// accounts share one file. Unset (single-account / legacy) → the old by-name behaviour, unchanged.
+function portalStampFolder_() {
+  try {
+    const id = PropertiesService.getScriptProperties().getProperty('STAMP_FOLDER_ID');
+    return id ? DriveApp.getFolderById(id) : null;
+  } catch (e) { return null; }
+}
+function writePortalFeedStamp_(sig) {
+  const body = JSON.stringify({ sig: sig, at: Date.now() });
+  const folder = portalStampFolder_();
+  const it = folder ? folder.getFilesByName(PORTAL_FEED_STAMP_FNAME) : DriveApp.getFilesByName(PORTAL_FEED_STAMP_FNAME);
+  if (it.hasNext()) { it.next().setContent(body); }
+  else if (folder) { folder.createFile(PORTAL_FEED_STAMP_FNAME, body, 'application/json'); }
+  else { DriveApp.createFile(PORTAL_FEED_STAMP_FNAME, body, 'application/json'); }
+}
+
+// ONE-TAP (booking project): wire the SAME shared stamp folder the portal lanes read, then rebuild
+// the feed once so the first stamp is written into that folder immediately. After this, every feed
+// rebuild refreshes the stamp automatically (writePortalFeedStamp_ at the end of rebuildPortalFeed_).
+// Pair it with armReadModelFastPath() on BOTH portal lanes (same folder id). SAFE: if the folder is
+// wrong the portal simply stays on its correct Sheet path — nothing breaks, no stale data.
+function armFeedStamp() {
+  const props = PropertiesService.getScriptProperties();
+  // Private R&R Drive folder shared by both accounts (owner rootsandroadstours@ = this account).
+  const SHARED_STAMP_FOLDER_ID = '1j67tTXm_xvDoxPvfSa4r_7coHgT16Di8';
+  props.setProperty('STAMP_FOLDER_ID', SHARED_STAMP_FOLDER_ID);
+  safeRebuildPortalFeed_();                      // rebuild writes the current stamp into the folder
+  let stamp = null;
+  try {
+    const folder = portalStampFolder_();
+    const it = folder ? folder.getFilesByName(PORTAL_FEED_STAMP_FNAME) : null;
+    if (it && it.hasNext()) stamp = JSON.parse(it.next().getBlob().getDataAsString());
+  } catch (e) { stamp = null; }
+  return { ok: !!stamp, STAMP_FOLDER_ID: SHARED_STAMP_FOLDER_ID, stamp: stamp,
+    next: stamp ? 'Stamp written to the shared folder. Run armReadModelFastPath() on both portal lanes.'
+                : 'Folder set but stamp not confirmed — check the folder is shared with this account.' };
 }
 
 // Maintain Past2Days — a rolling snapshot of Portal Feed rows for the last
@@ -3980,6 +4267,17 @@ function fullTourCount_(adults, children) {
   return a + (c > 5 ? c * 0.5 : 0);
 }
 
+// How many guides a GROUP tour wants for a given head-count: one up to the cap, then one
+// more per full cap (20->2, 40->3, 60->4), capped at 4. Tier width = the full-tour cap,
+// so this and the guide portal's red "Full" outline / assign rows agree. MUST match the
+// control project's guidesWantedFor_ (duplicated across projects — edit both).
+function guidesWantedFor_(count) {
+  const cap = Number(RNR.TOUR_FULL_THRESHOLD) || 20;
+  const n = Number(count || 0);
+  if (n < cap) return 1;
+  return Math.min(4, Math.floor(n / cap) + 1);
+}
+
 // Email management the moment an upcoming group tour reaches the people cap so they
 // can close it (pause availability on the platforms/website) or add a second guide.
 // Fires once per tour — alerted tours are remembered in a Script Property and only
@@ -3996,12 +4294,20 @@ function capacityAlerts_() {
     const g = groups[key];
     // Cap = adults + half each child once there are >5 children (fullTourCount_) —
     // SAME rule as the guide portal's red "Full" outline, so the email and the
-    // portal always agree.
-    if (fullTourCount_(g.adults, g.children) >= THRESH) {
-      if (prev[key] == null) crossed.push(g);                 // was below the cap / unseen -> just crossed it
-      next[key] = fullTourCount_(g.adults, g.children);       // remember we've alerted at this level
+    // portal always agree. The guide TIER (how many guides it wants) escalates: 20->2,
+    // 40->3, 60->4. We alert each time a tour crosses into a HIGHER tier, so a 40-person
+    // tour that already alerted at 20 gets a fresh "add a 3rd guide" email.
+    const cnt = fullTourCount_(g.adults, g.children);
+    const want = guidesWantedFor_(cnt);                        // 1..4
+    if (want >= 2) {
+      // Legacy state stored a raw head-count (>4); convert it to the tier it implies so
+      // we don't spuriously re-alert after this change ships.
+      let pv = Number(prev[key]) || 0;
+      const prevTier = pv > 4 ? guidesWantedFor_(pv) : pv;
+      if (want > prevTier) { g.guidesWanted = want; crossed.push(g); }   // crossed into a higher tier
+      next[key] = want;                                        // remember the tier we've alerted at
     }
-    // below the cap -> not carried into `next`, so a later refill re-alerts
+    // below the cap (want 1) -> not carried into `next`, so a later refill re-alerts
   });
   if (crossed.length) {
     crossed.sort((a, b) => (a.dateKey + a.time).localeCompare(b.dateKey + b.time));
@@ -4021,18 +4327,32 @@ function capacityAlerts_() {
 function sendCapacityAlertEmail_(g, thresh) {
   const sfTag = g.variant === 'SF' ? ' · SF' : '';
   const kids = g.children ? ' +' + g.children + 'k' : '';
+  const want = Number(g.guidesWanted) || 2;                     // 2nd at 20, 3rd at 40, 4th at 60
   const subject = '🔴 ' + g.language + sfTag + ' · ' + tourDayLabel_(g.dateKey) + ' ' + g.time +
-                  ' · FULL ' + g.adults + ' adults' + kids + ' — close or add 2nd guide';
+                  ' · FULL ' + g.adults + ' adults' + kids + ' — close or add ' + ordinal_(want) + ' guide';
   MailApp.sendEmail({ to: RNR.INTERNAL_ALERT_TO, subject: subject, body: capacityAlertBody_(g, thresh) });
+}
+// "2nd" / "3rd" / "4th" for the guide number in alerts.
+function ordinal_(n) {
+  const k = Number(n) || 0;
+  return k === 2 ? '2nd' : k === 3 ? '3rd' : k === 4 ? '4th' : (k + 'th');
 }
 
 // Build the plain-text body of a single-tour alert: what to do, the tour line,
 // adults/children, assigned guide, the per-source and per-booking breakdown, and
 // the machine-readable removal marker cleanupExpiredCapacityAlerts_ reads back.
 function capacityAlertBody_(g, thresh) {
+  const want = Number(g.guidesWanted) || 2;
+  const cnt = fullTourCount_(g.adults, g.children);
   const L = [];
-  L.push('This tour has reached the ' + thresh + '-person cap (children are free up to 5, then each counts as half an adult).');
-  L.push('CLOSE it (pause its availability on the platforms / website) OR schedule a second guide.');
+  if (want <= 2) {
+    L.push('This tour has reached the ' + thresh + '-person cap (children are free up to 5, then each counts as half an adult).');
+    L.push('CLOSE it (pause its availability on the platforms / website) OR schedule a second guide.');
+  } else {
+    // 40 -> 3rd guide, 60 -> 4th: it already has lower-tier guides; now it wants one more.
+    L.push('This tour has grown to ' + cnt + ' (cap ' + thresh + '; children free up to 5, then half each) — it now wants ' + want + ' guides.');
+    L.push('CLOSE it (pause its availability on the platforms / website) OR schedule a ' + ordinal_(want) + ' guide.');
+  }
   L.push('');
   L.push('Tour:    ' + tourDayLabel_(g.dateKey) + ' at ' + g.time +
          '  (' + g.language + (g.variant === 'SF' ? ' · Sagrada exterior' : '') + ')');
@@ -4048,7 +4368,7 @@ function capacityAlertBody_(g, thresh) {
   g.bookings.slice().sort((a, b) => b.people - a.people)
     .forEach(b => L.push('  ' + (b.name || '(no name)') + ' — ' + b.people + ' (' + (b.source || '?') + ')'));
   L.push('');
-  L.push('You will not be alerted again for this tour unless it drops below ' + thresh + ' and fills up again.');
+  L.push('You will not be alerted again for this tour unless it grows enough to want ANOTHER guide (40 → 3rd, 60 → 4th), or it drops below ' + thresh + ' and fills up again.');
   L.push('');
   // Machine-readable (and human) marker: cleanupExpiredCapacityAlerts_ reads the
   // ISO date + time back from here and trashes this alert once the tour has run.
@@ -4060,12 +4380,13 @@ function capacityAlertBody_(g, thresh) {
 // of separate emails. Carries one removal marker per tour so the cleanup sweep can
 // trash the digest once every tour it covers has run.
 function sendCapacityDigestEmail_(list, thresh) {
-  const subject = '🔴 ' + list.length + ' tours full (' + thresh + '+) — close or add a 2nd guide';
+  const subject = '🔴 ' + list.length + ' tours full (' + thresh + '+) — close or add a guide';
   const blocks = list.map(g => {
     const sfTag = g.variant === 'SF' ? ' · SF' : '';
+    const want = Number(g.guidesWanted) || 2;
     return '• ' + g.language + sfTag + ' · ' + tourDayLabel_(g.dateKey) + ' ' + g.time +
            ' — ' + g.adults + ' adults (+' + g.children + ' children, ' + g.people + ' total)' +
-           ' — guide: ' + (g.guide || 'none');
+           ' — add ' + ordinal_(want) + ' guide — guide: ' + (g.guide || 'none');
   });
   // One removal marker per tour (ISO date + time): cleanupExpiredCapacityAlerts_
   // reads these and trashes the digest once EVERY tour it covers has run.
@@ -5450,9 +5771,22 @@ function parseFreetourMessage_(msg, mode) {
     /(?:Guests?|Participants?|Pax|Asistentes?|Plazas?)\s*:?\s*(\d+)/i
   ]);
 
+  // MODIFICATION, ANY LANGUAGE: FreeTour lists "Previous … <ISO> <time>" then
+  // "New … <ISO> <time>". The NEW date AND time are the LAST "ISO-date h:mm AM/PM"
+  // pair in the email, so read BOTH from that pair. This does NOT rely on the English
+  // "New Date of the Tour" label (which can be localised), so a reschedule applies the
+  // new date + new time in every guest language — not the old time of the previous slot.
+  let modNewDate = '', modNewTime = '';
+  if (isModify) {
+    const pairRe = /(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2}\s*(?:AM|PM))/ig;
+    let mm, last = null;
+    while ((mm = pairRe.exec(text)) !== null) last = mm;
+    if (last) { modNewDate = last[1]; modNewTime = last[2]; }
+  }
+
   // Date + time: Freetour renders them in English regardless of the email language
   // ("3:30 PM, Tuesday, 22 September 2026"), so match the VALUES, not the label.
-  const dateText = extractFirst_(text, [
+  const dateText = modNewDate || extractFirst_(text, [
     new RegExp('(\\d{1,2}\\s+(?:' + FT_MONTHS + ')\\s+\\d{4})', 'i'),
     // Freetour CONFIRMATION emails render the date as "9 October 2026" (above), but
     // MODIFICATION emails render it ISO — "Date of the Tour: 2026-10-09", and the
@@ -5465,13 +5799,23 @@ function parseFreetourMessage_(msg, mode) {
     /Fecha(?:\s+(?:del?\s+tour|de\s+la\s+reserva))?:\s*([^\n\r]+)/i
   ]);
 
-  const timeText = extractFirst_(text, [
+  // A MODIFICATION email lists "Previous Date of the Tour: … 10:30 AM" BEFORE
+  // "New Date of the Tour: … 3:30 PM". The plain first-time match grabbed the OLD
+  // (previous) time, so a reschedule moved the booking to the right DATE but kept the
+  // OLD TIME. Prefer the time on the "New Date of the Tour" line FIRST (mirrors the
+  // date rule above), so a time-change reschedule actually applies the new time.
+  const timeText = modNewTime || extractFirst_(text, [
+    /New Date of the Tour\s*:?\s*\d{4}-\d{2}-\d{2}\s+(\d{1,2}:\d{2}\s*(?:AM|PM))/i,
     /(\d{1,2}:\d{2}\s*(?:AM|PM))/i,
     /(?:Time|Hora|Start time)\s*:\s*(\d{1,2}:\d{2}\s*(?:AM|PM)?)/i
   ]);
 
   // Tour language: the single word after a Language label (Deutsch, Español, …).
+  // A MODIFICATION may change the language too: "Previous Language: French New Language:
+  // English". The plain label grabbed the FIRST one ("Previous Language: French"), so a
+  // language-change reschedule stayed on the OLD tab. Prefer "New Language" first.
   const languageText = extractFirst_(text, [
+    /New Language\s*:?\s*([A-Za-zÀ-ÿ]+)/i,
     /(?:Sprache|Idioma|Language|Langue|Lingua)\s*:?\s*([A-Za-zÀ-ÿ]+)/i
   ]);
 
@@ -6168,16 +6512,18 @@ function logError_(type, err, rawData) {
 
     // DEDUP: same Type + same first 120 chars of Details within the last 24h
     // -> bump Count + Last seen on the existing row instead of appending.
+    // Rows are kept NEWEST-ON-TOP (row 2 down), so the recent rows to scan are the
+    // first n after the header, and iterating top-down visits newest first.
     const sig = type + '|' + details.slice(0, 120);
     const last = sh.getLastRow();
     if (last >= 2) {
       const n = Math.min(30, last - 1);
-      const v = sh.getRange(last - n + 1, 1, n, RNR.ERROR_HEADERS.length).getValues();
-      for (let i = v.length - 1; i >= 0; i--) {
+      const v = sh.getRange(2, 1, n, RNR.ERROR_HEADERS.length).getValues();
+      for (let i = 0; i < v.length; i++) {
         const ts = v[i][0];
         if (!(ts instanceof Date) || now - ts > 24 * 3600000) continue;
         if (String(v[i][1]) + '|' + String(v[i][2]).slice(0, 120) === sig) {
-          const row = last - n + 1 + i;
+          const row = 2 + i;
           sh.getRange(row, 5).setValue((Number(v[i][4]) || 1) + 1);
           sh.getRange(row, 6).setValue(nowText);
           return;
@@ -6185,7 +6531,9 @@ function logError_(type, err, rawData) {
       }
     }
 
-    sh.appendRow([now, type, details, rawData || '', 1, nowText]);
+    // NEWEST ON TOP: insert just below the header instead of appending at the bottom.
+    sh.insertRowsAfter(1, 1);
+    sh.getRange(2, 1, 1, RNR.ERROR_HEADERS.length).setValues([[now, type, details, rawData || '', 1, nowText]]);
   } catch (e) {
     console.log('logError_ failed: ' + e + ' | original: ' + type + ' ' + err);
   }
@@ -6774,7 +7122,7 @@ function systemStatus() {
     const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(RNR.SHEETS.ERRORS);
     if (sh && sh.getLastRow() > 1) {
       const n = Math.min(5, sh.getLastRow() - 1);
-      const v = sh.getRange(sh.getLastRow() - n + 1, 1, n, 3).getDisplayValues();
+      const v = sh.getRange(2, 1, n, 3).getDisplayValues();   // newest-on-top: first n rows after the header
       lines.push('Newest Errors rows:');
       v.forEach(r => lines.push('   ' + r[0] + ' | ' + r[1] + ' | ' + String(r[2]).slice(0, 140)));
     } else {

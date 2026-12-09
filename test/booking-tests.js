@@ -465,6 +465,61 @@ const ftModPair = parseFreetourMessage_(makeFakeMsg_('Modification to Reservatio
   { from:'Freetour.com <noreply@freetour.com>', to:'rootsandroadstours@gmail.com' }), 'modify');
 check('FreeTour modification: "New Date" wins over "Previous Date"',
   ftModPair && dateKey_(ftModPair.date)==='2026-10-09', ftModPair && ftModPair.date && dateKey_(ftModPair.date));
+// REAL incident (2026-11-27, Francesco Neri): Previous 10:30 AM, New 3:30 PM — DIFFERENT times.
+// The time parser grabbed the first (PREVIOUS) time, so the reschedule moved the booking to the
+// right DATE but the OLD TIME (10:30) and vanished from the 3:30 slot. New time must win.
+const ftModTime = parseFreetourMessage_(makeFakeMsg_('Modification to Reservation from Freetour.com - Booking ID: 112713-20261127084354-973',
+  ['Edited Tour Reservation','Previous Date of the Tour: 2026-11-29 10:30 AM','New Date of the Tour: 2026-11-27 3:30 PM',
+   'Language: Italian','Guests: 2 persone','Children (≤15 y.o.): 3 bambini','Booking Name: francesco neri',
+   'Booking Reference Number: 112713-20261127084354-973'].join('\n'),
+  { from:'Freetour.com <noreply@freetour.com>', to:'rootsandroadstours@gmail.com' }), 'modify');
+check('FreeTour modification: the NEW time wins (3:30 PM), not the previous 10:30 AM',
+  ftModTime && dateKey_(ftModTime.date)==='2026-11-27' && ftModTime.time===normalizeTime_('3:30 PM') && ftModTime.time!==normalizeTime_('10:30 AM'),
+  ftModTime && {d:ftModTime.date&&dateKey_(ftModTime.date), t:ftModTime.time});
+// ALL LANGUAGES: even with LOCALISED body labels (not the English "New Date of the Tour"),
+// the NEW date+time are the LAST "ISO-date time" pair, so a reschedule in any language takes
+// the new slot — not the old date/time of the previous one.
+const ftModDe = parseFreetourMessage_(makeFakeMsg_('Modification to Reservation from Freetour.com - Booking ID: 112713-20261007065104-999',
+  ['Bearbeitete Tour-Reservierung','Vorheriges Datum der Tour: 2026-10-08 10:30 AM','Neues Datum der Tour: 2026-10-09 4:30 PM',
+   'Sprache: Deutsch','Erwachsene: 2 Personen','Buchungsname: Max Muster','Buchungsnummer: 112713-20261007065104-999'].join('\n'),
+  { from:'Freetour.com <noreply@freetour.com>', to:'rootsandroadstours@gmail.com' }), 'modify');
+check('FreeTour modification (localised labels): NEW date+time win regardless of label language',
+  ftModDe && dateKey_(ftModDe.date)==='2026-10-09' && ftModDe.time===normalizeTime_('4:30 PM'),
+  ftModDe && {d:ftModDe.date&&dateKey_(ftModDe.date), t:ftModDe.time});
+// LANGUAGE-change modification: "Previous Language: French / New Language: English" must take the
+// NEW language, or the booking lands on the WRONG tab (real: Karim Belloul, 112713-…-950).
+const ftModLang = parseFreetourMessage_(makeFakeMsg_('Modification to Reservation from Freetour.com - Booking ID: 112713-20261111142303-950',
+  ['Edited Tour Reservation','Previous Date of the Tour: 2027-01-17 10:30 AM','New Date of the Tour: 2027-01-18 10:30 AM',
+   'Previous Language: French','New Language: English','Guests: 1 person','Booking Name: Karim Belloul',
+   'Booking Reference Number: 112713-20261111142303-950'].join('\n'),
+  { from:'Freetour.com <noreply@freetour.com>', to:'rootsandroadstours@gmail.com' }), 'modify');
+check('FreeTour modification: NEW language wins (English), not the previous (French)',
+  ftModLang && ftModLang.language==='English' && dateKey_(ftModLang.date)==='2027-01-18',
+  ftModLang && {l:ftModLang.language, d:ftModLang.date&&dateKey_(ftModLang.date)});
+
+// DETECTION METHOD 1 (apply-time tripwire): modificationKeptPreviousSlot_ must TRIP when the
+// booking we are about to write matches the email's PREVIOUS slot (2026-11-29 10:30) while a
+// different NEW slot exists — the Francesco bug. It must NOT trip for the correct new slot.
+const ftModMsgForGuard = makeFakeMsg_('Modification to Reservation from Freetour.com - Booking ID: 112713-20261127084354-973',
+  ['Edited Tour Reservation','Previous Date of the Tour: 2026-11-29 10:30 AM','New Date of the Tour: 2026-11-27 3:30 PM',
+   'Language: Italian','Guests: 2 persone','Booking Name: francesco neri',
+   'Booking Reference Number: 112713-20261127084354-973'].join('\n'),
+  { from:'Freetour.com <noreply@freetour.com>', to:'rootsandroadstours@gmail.com' });
+const bkPrevSlot = normalizeBooking_({date:'2026-11-29', time:'10:30 AM', language:'Italian', source:RNR.SOURCE.FREETOUR, name:'francesco neri', bookingId:'112713-20261127084354-973', guests:2});
+const bkNewSlot  = normalizeBooking_({date:'2026-11-27', time:'3:30 PM',  language:'Italian', source:RNR.SOURCE.FREETOUR, name:'francesco neri', bookingId:'112713-20261127084354-973', guests:2});
+check('Method 1 tripwire: TRIPS when a reschedule kept the PREVIOUS slot',
+  modificationKeptPreviousSlot_(bkPrevSlot, ftModMsgForGuard, RNR.SOURCE.FREETOUR)===true, null);
+check('Method 1 tripwire: SILENT when the booking took the correct NEW slot',
+  modificationKeptPreviousSlot_(bkNewSlot, ftModMsgForGuard, RNR.SOURCE.FREETOUR)===false, null);
+
+// DETECTION METHOD 2 (reconcile): bookingMismatchDetail_ flags a wrong live row, is silent on a
+// correct one, and reports a missing upcoming booking.
+check('Method 2 reconcile: flags a wrong TIME on the live row',
+  bookingMismatchDetail_(bkNewSlot, bkPrevSlot).indexOf('time')!==-1, null);
+check('Method 2 reconcile: silent when the live row matches the email',
+  bookingMismatchDetail_(bkNewSlot, bkNewSlot)==='', null);
+check('Method 2 reconcile: reports a MISSING upcoming booking',
+  bookingMismatchDetail_(bkNewSlot, null).indexOf('MISSING')===0, null);
 
 // ITALIAN confirmation labels the name "Nome prenotazione:" (short), not the long
 // "Nome della prenotazione:" the old regex expected — so the name never parsed and

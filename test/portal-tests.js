@@ -92,7 +92,8 @@ check('"Server busy"/timeout/network are treated as TRANSIENT (queued), real rej
   /!\/busy\|try again\/i\.test\(errMsg\)/.test(html) && /err\.kind==="timeout" ?\|\| ?err\.kind==="network"/.test(html), null);
 check('a queued assign keeps its optimistic overlay (setPendingAssign on enqueue AND on each retry)',
   /asgEnqueue\(info, ?newGuide\);\s*setPendingAssign\(info, ?newGuide\)/.test(html) &&
-  /for\(const item of q\)\{\s*setPendingAssign\(item\.info, ?item\.guide\)/.test(html), null);
+  // asgFlush refreshes the RIGHT slot's hold on each retry (slot 2 -> setPendingAssign2, else slot 1)
+  /for\(const item of q\)\{[\s\S]*?setPendingAssign2\(item\.info, ?item\.guide\)[\s\S]*?setPendingAssign\(item\.info, ?item\.guide\)/.test(html), null);
 check('the assign queue flushes on boot, poll, focus and reconnect',
   /ckFlush\(\); asgFlush\(\);\s*\/\/ push any check-ins/.test(html) &&           // boot
   /setTimeout\(\(\)=>\{ ckFlush\(\); asgFlush\(\);/.test(html) &&                 // poll
@@ -247,22 +248,32 @@ check('guides (not managers) get a green tour with guests, red when empty', /con
 // on BOTH the guide portal cards and the manager tour cards (both use tourCard).
 check('a full (20+) tour gets a red outline class + Full badge',
   /const fullCls = t\.full \? ' full' : ''/.test(html) && /\.tour\.full\{/.test(html) &&
-  /if\(t\.full\) chips = '<span class="chip fullbadge"/.test(html), null);
-// B: a full card offers a SECOND guide dropdown (slot 2); it posts slot:2, and the
-// slot-2 overlay is held clear of the slot-1 optimistic hold.
-check('a full card renders ordered, labelled Guide 1 / Guide 2 dropdowns (slot 2 posts slot:2)',
+  /chips = '<span class="chip fullbadge"/.test(html), null);
+// B: a full card offers one labelled guide dropdown PER WANTED GUIDE (20->2, 40->3, 60->4),
+// rendered in a loop up to guidesWanted; each select posts its slot.
+check('a full card renders one labelled Guide row per wanted guide (loop over guidesWanted, posts slot)',
   /function assignSelect\(t, slot\)\{/.test(html) &&
-  /<span class="asglbl">Guide 1<\/span>'\+assignSelect\(t,1\)/.test(html) &&
-  /<span class="asglbl">Guide 2<\/span>'\+assignSelect\(t,2\)/.test(html) &&
+  /const want=Math\.max\(2, Number\(t\.guidesWanted\)\|\|2, \(t\.extraGuides\?t\.extraGuides\.length\+1:0\)\)/.test(html) &&
+  /for\(let gs=1; gs<=want; gs\+\+\)\{ rows\+='<div class="asgrow"><span class="asglbl">Guide '\+gs\+'<\/span>'\+assignSelect\(t,gs\)/.test(html) &&
   /sfExt:t\.sfExt\?1:"",slot:slot/.test(html), null);
-check('the 2nd-guide change uses the overlay path (no optimistic hold / conflict)',
-  /if\(info\.slot===2\)\{/.test(html) && /s\.secondGuide && !s\.assigned\.some\(a=>a&&a\.toLowerCase\(\)===s\.secondGuide\.toLowerCase\(\)\)/.test(html), null);
-// C: a 2-guide tour shows two check-in buttons (1/2); the tap carries guideIndex, the
-// sibling locks during save, and the save payload carries guideIndex + secondGuide.
-check('a 2-guide tour renders two check-in buttons (1/2) that carry guideIndex',
-  /function checkinButtons\(tourId,b,i,tour\)\{/.test(html) && /if\(tour && tour\.secondGuide\)\{/.test(html) &&
-  /ckBtn\(tourId,i,b,1,/.test(html) && /ckBtn\(tourId,i,b,2,/.test(html) &&
+// escalation: the next-guide number in the Full badge comes from how many are already on.
+check('the Full badge names the NEXT guide to add (2nd/3rd/4th) from guidesWanted',
+  /const want=Math\.max\(2, Number\(t\.guidesWanted\)\|\|2\);/.test(html) &&
+  /const ord=n=>n===2\?'2nd':n===3\?'3rd':n===4\?'4th':\(n\+'th'\)/.test(html) &&
+  /t\.needsMoreGuides \|\| have<want/.test(html), null);
+check('an extra-guide change (slot 2/3/4) uses the optimistic overlay path and preserves other slots',
+  /if\(\+info\.slot>=2\)\{/.test(html) &&
+  /\(s\.extraGuides\|\|\(s\.secondGuide\?\[s\.secondGuide\]:\[\]\)\)\.forEach\(g=>\{/.test(html), null);
+// C: a MULTI-guide tour shows one check-in button per guide (1/2/3/4); the tap carries
+// guideIndex, the sibling locks during save, and the save payload carries guideIndex +
+// secondGuide + extraGuides.
+check('a multi-guide tour renders one check-in button per guide (loop) that carries guideIndex',
+  /function checkinButtons\(tourId,b,i,tour\)\{/.test(html) && /if\(guides\.length>1\)\{/.test(html) &&
+  /for\(let gi=1; gi<=guides\.length; gi\+\+\)\{/.test(html) && /ckBtn\(tourId,i,b,gi,/.test(html) &&
   /const gi=parts\.length>2\?\(\+parts\[2\]\|\|1\):1;/.test(html) && /b\.guideIndex=gi;/.test(html), null);
+check('the split save sends extraGuides (slots 2..4) alongside secondGuide + per-booking guideIndex',
+  /guideIndex:Number\(b\.guideIndex\)\|\|1/.test(html) && /secondGuide:t\.secondGuide\|\|""/.test(html) &&
+  /extraGuides:t\.extraGuides\|\|\[\]/.test(html), null);
 check('the split save sends guideIndex per booking + secondGuide, and locks the sibling button',
   /guideIndex:Number\(b\.guideIndex\)\|\|1/.test(html) && /secondGuide:t\.secondGuide\|\|""/.test(html) &&
   /wrap\.querySelectorAll\('\.ckin'\)\.forEach\(x=>\{ if\(x!==btn\) x\.disabled=true; \}\)/.test(html), null);
@@ -374,10 +385,16 @@ check('Load more waits for an in-flight load instead of being swallowed (one tap
 check('mutations auto-retry a transient "Server busy" via apiBusy',
   /async function apiBusy\(action, params, tries\)\{/.test(html) &&
   /if\(!\/busy\/i\.test\(\(r&&r\.error\)\|\|""\)\) return r;/.test(html), null);
-check('move / removeBooking / noshow / uncheckin / 2nd-guide assign all route through apiBusy',
+check('move / removeBooking / noshow / uncheckin all route through apiBusy',
   /apiBusy\("move"/.test(html) && /apiBusy\("removeBooking"/.test(html) &&
-  /apiBusy\("noshow"/.test(html) && /apiBusy\("uncheckin"/.test(html) &&
-  /apiBusy\("assign",Object\.assign\(\{token:store\.token, guide:newGuide\}/.test(html), null);
+  /apiBusy\("noshow"/.test(html) && /apiBusy\("uncheckin"/.test(html), null);
+// The 2nd-guide (slot 2) assign is OPTIMISTIC like slot 1: hold the co-guide (setPendingAssign2) +
+// render instantly, write via api() in the background, and queue on a transient failure — a
+// stronger guarantee than apiBusy's few synchronous retries (asgFlush retries on every poll).
+check('an extra-guide (slot 2/3/4) assign is optimistic (instant hold + background write + queue)',
+  /if\(\+info\.slot>=2\)\{\s*setPendingAssign2\(info, ?newGuide\)/.test(html) &&
+  /if\(\+info\.slot>=2\)\{[\s\S]*?await api\("assign",Object\.assign\(\{token:store\.token, guide:newGuide\}/.test(html) &&
+  /if\(\+info\.slot>=2\)\{[\s\S]*?asgEnqueue\(info, ?newGuide\)/.test(html), null);
 
 console.log('--- A deleted card STAYS deleted (no "do it twice") ---');
 // The close handler must hold the card hidden AND block polls, or a slow in-flight poll

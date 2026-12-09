@@ -344,6 +344,47 @@ check('AUTO OFF: a weekly guide on vacation is NOT seated, and nobody else fills
 const _elOFFlang = pickAutoEligible_({...(_shift), weeklyGuide:'Hans'}, false, _guides, _byName, {}).map(g=>g.name);
 check('AUTO OFF: a weekly guide who does not speak the language is NOT seated', _elOFFlang.length===0, _elOFFlang);
 
+/* --- LANGUAGE SAFETY NET: never display a guide on a language they can't run (2026-12-07 incident) --- */
+console.log('--- Language safety net: a guide is never shown on a tour in a language they can\'t run ---');
+__RRX = {};
+__RRX.guidesRaw = { header: ['Guide','Active?','Seniority','English','German','Spanish','French','Italian','Tour','Manager','Email','Password','Vacation dates'],
+  rows: [
+    ['Albert', true, 1, true,  false, false, false, false, '3h', true,  'al@x.com','pw',''],  // English only
+    ['Carlos', true, 1, true,  false, true,  false, false, '3h', true,  'ca@x.com','pw',''],  // English/Spanish
+    ['Lenja',  true, 3, true,  true,  false, false, false, '3h', false, 'le@x.com','pw',''],  // English/German
+    ['Mar',    true, 3, false, true,  false, false, false, '3h', false, 'ma@x.com','pw',''] ]};// German only
+const _lsn = [
+  { dateKey:'2026-12-08', minutes:630, language:'German',  assigned:['Albert'], status:'OK' },                       // 0: English-only on German -> DROP
+  { dateKey:'2026-12-08', minutes:630, language:'German',  assigned:['Lenja'],  status:'OK' },                       // 1: bilingual -> KEEP
+  { dateKey:'2026-12-08', minutes:630, language:'English', assigned:['Albert'], status:'OK' },                       // 2: correct -> KEEP
+  { dateKey:'2026-12-08', minutes:930, language:'German',  assigned:['Carlos'], status:'OK' },                       // 3: English/Spanish on German -> DROP
+  { dateKey:'2026-12-08', minutes:630, language:'German',  assigned:['Ghost'],  status:'OK' },                       // 4: unknown name -> KEEP (fail safe)
+  { dateKey:'2026-12-08', minutes:930, language:'German',  assigned:['Mar'], secondGuide:'Albert', status:'OK' }     // 5: wrong-language 2nd guide -> DROP 2nd only
+];
+enforceLanguageCapability_(_lsn);
+check('wrong-language main guide is DROPPED (Albert off German), card -> Not assigned', _lsn[0].assigned.length===0 && _lsn[0].status==='Not assigned', _lsn[0]);
+check('bilingual guide is KEPT on German (Lenja)', _lsn[1].assigned.join()==='Lenja' && _lsn[1].status==='OK', _lsn[1]);
+check('correct-language guide is UNTOUCHED (Albert on English)', _lsn[2].assigned.join()==='Albert', _lsn[2]);
+check('a second wrong-language guide is DROPPED (Carlos off German)', _lsn[3].assigned.length===0, _lsn[3]);
+check('an UNKNOWN name is KEPT (fail safe: never hide a real assignment)', _lsn[4].assigned.join()==='Ghost', _lsn[4]);
+check('wrong-language SECOND guide dropped, main guide kept (Mar stays, Albert 2nd removed)', _lsn[5].assigned.join()==='Mar' && !_lsn[5].secondGuide, _lsn[5]);
+__RRX = {};
+
+/* --- CONFIG INVARIANT: the paid-source registry must not drift between the balancer
+   (ASSIGN_CFG.PAID_SOURCES, assignShifts.gs) and the portal (PORTAL.PAID_SOURCES,
+   guidePortal.gs). They live in two independently-edited files; if a new paid platform is
+   added to one and forgotten in the other, pay + capacity math silently diverges (the audit
+   flagged this as a top maintenance risk). This guard fails the suite the moment they differ,
+   so a divergence is caught at build time, never in production. --- */
+console.log('--- Config invariant: paid-source registry matches across balancer + portal ---');
+const _sameSet=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&
+  a.slice().sort().join('|')===b.slice().sort().join('|');
+check('ASSIGN_CFG.PAID_SOURCES and PORTAL.PAID_SOURCES hold the same sources',
+  _sameSet(ASSIGN_CFG.PAID_SOURCES, PORTAL.PAID_SOURCES), [ASSIGN_CFG.PAID_SOURCES, PORTAL.PAID_SOURCES]);
+check('every SF exterior source is also a paid source (SF must bill as paid)',
+  Array.isArray(PORTAL.SF_EXT_SOURCES) && PORTAL.SF_EXT_SOURCES.every(s => PORTAL.PAID_SOURCES.indexOf(s) !== -1),
+  PORTAL.SF_EXT_SOURCES);
+
 console.log('=================================');
 console.log('RESULT: '+pass+' passed, '+fail+' failed');
 process.exit(fail?1:0);
