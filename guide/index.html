@@ -318,7 +318,7 @@ const BACKUP_PORTAL_URL = "https://script.google.com/macros/s/AKfycbxzl4w3VSVj4T
 /* Bump this string on every portal deploy. It is shown at the bottom of the
    page AND used to auto-reload the phone when a newer build is live, so a fix
    can never be stuck behind a stale cached page again. */
-const PORTAL_VERSION = "2026-12-08-failproof-info-deploy";
+const PORTAL_VERSION = "2026-12-09-instant-2nd-guide";
 
 /* Fetch our own page fresh (bypassing cache) and, if a newer version is
    deployed, reload once so the phone is always on the latest build. */
@@ -839,6 +839,18 @@ function setPendingAssign(info, guide){
   PENDING_ASSIGN[shiftIdKey(info)] = { guide: guide||"", until: Date.now()+PENDING_TTL };
   savePending();
 }
+/* The SAME optimistic hold for the SECOND guide (slot 2 — the full-tour co-guide). Kept in a
+   SEPARATE map (slot 1 and slot 2 share the shiftIdKey, so one map would collide) so adding a
+   2nd guide shows the split check-in INSTANTLY and reconciles on the next poll, instead of the
+   manager waiting ~10s for the write + a full reload. */
+function loadPending2(){ try{ const p=JSON.parse(localStorage.getItem("rr_pending2")||"{}"); const n=Date.now();
+  Object.keys(p).forEach(k=>{ if(!p[k]||p[k].until<n) delete p[k]; }); return p; }catch(e){ return {}; } }
+function savePending2(){ try{ localStorage.setItem("rr_pending2", JSON.stringify(PENDING_ASSIGN2)); }catch(e){} }
+let PENDING_ASSIGN2 = loadPending2();
+function setPendingAssign2(info, guide){
+  PENDING_ASSIGN2[shiftIdKey(info)] = { guide: guide||"", until: Date.now()+PENDING_TTL };
+  savePending2();
+}
 /* The SAME hold for CHECK-INS. Until now only OFFLINE-queued check-ins were masked
    on refresh; a SUCCESSFUL check-in had nothing holding it, so the first read after
    it — if it hit a lagging Sheets replica — flipped the guest back to "Check in"
@@ -889,6 +901,25 @@ function applyPendingAssigns(r){
     // The second guide is a separate overlay (no replica lag), so a slot-1 hold must
     // not hide it: keep it on `assigned` so its chip/dropdown stay put.
     if(s.secondGuide && !s.assigned.some(a=>a&&a.toLowerCase()===s.secondGuide.toLowerCase())) s.assigned.push(s.secondGuide);
+  };
+  (r.allTours||[]).forEach(overlay);
+  (r.tours||[]).forEach(overlay);
+  (r.schedule||[]).forEach(overlay);
+}
+/* Overlay the pending SECOND guide (slot 2). Runs AFTER applyPendingAssigns so a slot-1 hold
+   that rewrote `assigned` doesn't drop a just-set co-guide. Sets secondGuide (which flips the
+   card to the split check-in) and keeps both guides on `assigned`; clearing it drops the 2nd
+   guide but never the 1st. Held through the settle window, then the server value flows through. */
+function applyPendingAssigns2(r){
+  const now=Date.now();
+  Object.keys(PENDING_ASSIGN2).forEach(k=>{ if(PENDING_ASSIGN2[k].until<now) delete PENDING_ASSIGN2[k]; });
+  if(!Object.keys(PENDING_ASSIGN2).length) return;
+  const overlay=s=>{
+    const p=PENDING_ASSIGN2[shiftIdKey(s)]; if(!p) return;
+    const g1=(s.assigned&&s.assigned[0])||"";
+    s.secondGuide=p.guide||"";
+    s.assigned = p.guide ? [g1, p.guide].filter(Boolean) : [g1].filter(Boolean);
+    s.coGuides = s.assigned.slice();
   };
   (r.allTours||[]).forEach(overlay);
   (r.tours||[]).forEach(overlay);
@@ -948,6 +979,7 @@ function applyPendingCloses(r){
 }
 function renderAll(r){
   applyPendingAssigns(r);                // stale reads can never undo your last action
+  applyPendingAssigns2(r);               // a just-added 2nd guide holds too (instant split check-in)
   applyPendingCheckins(r);               // a queued (offline) check-in still shows ✓ ⏳ after a reload
   applyPendingCloses(r);                 // a slow in-flight poll can't resurrect a card you just deleted
   MANAGER=!!r.manager;
@@ -1376,16 +1408,30 @@ function bindTours(tours){
       let info; try{ info=JSON.parse(sel.dataset.assign); }catch(e){ return; }
       const newGuide=sel.value;
       MUTATING++; LAST_EDIT=Date.now();
-      // SECOND GUIDE (slot 2): a portal overlay — immediately consistent, so no
-      // optimistic hold and no conflict path (two guides on one tour is always OK).
+      // SECOND GUIDE (slot 2): OPTIMISTIC, same as slot 1 — show the co-guide (and the split
+      // check-in) at once, write in the background, reconcile on the next poll. No conflict path
+      // (two guides on one tour is always OK). A transient failure queues + retries; a hard
+      // failure rolls back and reloads.
       if(info.slot===2){
-        let msg="";
-        try{ const r=await apiBusy("assign",Object.assign({token:store.token, guide:newGuide},info));
-          if(!r||!r.ok) msg=(r&&r.error)||"Could not set the second guide"; }
-        catch(err){ msg=err.message||"Network problem — try again"; }
+        setPendingAssign2(info, newGuide);          // remember the choice; render shows it now
+        if(store.cache) renderAll(store.cache);     // instant — the split check-in appears immediately
+        let ok=true, hard=false, errMsg="";
+        try{
+          const r=await api("assign",Object.assign({token:store.token, guide:newGuide},info));
+          if(!r.ok){ ok=false; errMsg=r.error||""; hard=!/busy|try again/i.test(errMsg); }
+        }catch(err){ ok=false; errMsg=err.message||"Network problem — try again";
+          hard=!(err && (err.kind==="timeout" || err.kind==="network")); }
+        if(ok){
+          if(store.cache) renderAll(store.cache);   // confirmed; the hold keeps it through the settle window
+        } else if(!hard){
+          asgEnqueue(info, newGuide);               // transient -> queue + keep the overlay (asgFlush retries)
+          setPendingAssign2(info, newGuide);
+        } else {
+          delete PENDING_ASSIGN2[shiftIdKey(info)]; savePending2();   // real failure -> drop the optimistic value
+          try{ await loadTours(); }catch(e){}
+        }
         MUTATING--;
-        try{ await loadTours(); }catch(e){}
-        if(msg) alert(msg);
+        if(!ok && hard && errMsg) alert(errMsg);
         return;
       }
       setPendingAssign(info, newGuide);          // remember the choice; render shows it now
@@ -1736,8 +1782,10 @@ async function ckFlush(){
    and the optimistic overlay is HELD meanwhile, so a burst of changes all land. */
 function asgQueueLoad(){ try{ return JSON.parse(localStorage.getItem("rr_asgqueue")||"[]"); }catch(e){ return []; } }
 function asgQueueSave(q){ try{ localStorage.setItem("rr_asgqueue", JSON.stringify(q||[])); }catch(e){} }
-function asgEnqueue(info, guide){ if(!info) return; const k=shiftIdKey(info);
-  const q=asgQueueLoad().filter(it=>shiftIdKey(it.info)!==k);   // a newer choice supersedes an older queued one
+// Dedup per shift AND slot, so a queued 2nd-guide change never clobbers a queued 1st-guide one.
+function asgQueueKey_(info){ return shiftIdKey(info)+"|s"+((info&&info.slot===2)?2:1); }
+function asgEnqueue(info, guide){ if(!info) return; const k=asgQueueKey_(info);
+  const q=asgQueueLoad().filter(it=>asgQueueKey_(it.info)!==k);   // a newer choice supersedes an older queued one
   q.push({info:info, guide:guide||"", ts:Date.now()}); asgQueueSave(q); }
 function asgPending(){ return asgQueueLoad().length; }
 let ASG_FLUSHING=false;
@@ -1747,7 +1795,8 @@ async function asgFlush(){
   ASG_FLUSHING=true;
   const keep=[];
   for(const item of q){
-    setPendingAssign(item.info, item.guide);   // keep the screen showing the intended value while it retries
+    // keep the screen showing the intended value while it retries (the right slot's hold)
+    if(item.info && item.info.slot===2) setPendingAssign2(item.info, item.guide); else setPendingAssign(item.info, item.guide);
     try{
       const r=await api("assign",Object.assign({token:store.token, guide:item.guide}, item.info));
       if(r && r.ok){ /* landed */ }
