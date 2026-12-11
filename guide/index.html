@@ -72,7 +72,9 @@
   /* One week per page; swipe left/right (scroll-snap) like Tinder. */
   .calpager{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;border:1px solid #e6e8ec;border-radius:10px;scrollbar-width:none}
   .calpager::-webkit-scrollbar{display:none}
-  .calweek{flex:0 0 100%;min-width:100%;scroll-snap-align:start}
+  /* Each week is ONE card: scroll-snap-stop:always means a swipe advances exactly one week
+     (it can't fly several weeks past), so it flips week-to-week instead of sliding freely. */
+  .calweek{flex:0 0 100%;min-width:100%;scroll-snap-align:start;scroll-snap-stop:always}
   /* Little dots under the grid show which week of the month is in view. */
   .caldots{display:flex;justify-content:center;gap:7px;margin-top:11px}
   .caldot{width:7px;height:7px;border-radius:50%;background:#cdd3dd}
@@ -88,7 +90,10 @@
   .caltile{display:inline-flex;align-items:center;gap:4px;background:#eef2f7;border:1px solid #e1e6ee;border-radius:8px;padding:3px 7px;margin:2px;line-height:1.1}
   .caltile .calflag{font-size:14px}
   .caltile b{font-variant-numeric:tabular-nums;font-weight:800}
-  .caltile.calfull{background:#fdecec;color:#c0392b;border:2px solid #dc2626}
+  .caltile.calfull{position:relative;background:#fdecec;color:#c0392b;border:2px solid #dc2626;overflow:visible}
+  /* On a full (red) tile, a small badge top-left = how many guides are on it (1 = still needs a
+     2nd guide; 2 = the full tour is staffed). Only drawn on red tiles. */
+  .calgd{position:absolute;top:-7px;left:-7px;min-width:15px;height:15px;padding:0 3px;border-radius:999px;background:#dc2626;color:#fff;font-size:9px;font-weight:800;line-height:15px;text-align:center;box-shadow:0 0 0 1.5px #fff}
   /* History month picker + read-only badge. */
   .histctrls{display:flex;align-items:center;gap:8px}
   .histmonth{font-size:13px;font-weight:700;color:#2547a0;background:#eef2fb;border:1px solid #d3ddf2;border-radius:9px;padding:7px 10px;cursor:pointer}
@@ -142,14 +147,19 @@
   .chip{display:inline-flex;align-items:center;background:#eef2f7;color:#475569;font-size:11px;font-weight:700;padding:3px 9px 3px 3px;border-radius:14px}
 
   .bookings{border-top:1px solid var(--line);padding:6px 14px 8px;background:#fcfcfd}
-  .bk{display:flex;align-items:center;gap:10px;row-gap:8px;flex-wrap:wrap;padding:11px 2px;border-bottom:1px solid #f1f2f4}
+  .bk{display:flex;align-items:center;gap:10px;flex-wrap:nowrap;padding:11px 2px;border-bottom:1px solid #f1f2f4}
   .bk:last-child{border-bottom:none}
   /* Name keeps a readable minimum; when a 3rd/4th guide's check-in buttons no longer fit
      beside it (narrow phone), the whole button group (.ckins) wraps to its own line below
      instead of squashing the name. On the 600px laptop column everything stays on one row. */
   /* Left column is a vertical STACK: name / platform / phone / icons. The stepper and
      check-in button(s) are siblings to the right of this column (see .bk). */
-  .bk .nm{display:flex;flex-direction:column;align-items:stretch;gap:3px;flex:1 1 150px;min-width:130px}
+  .bk .nm{display:flex;flex-direction:column;align-items:stretch;gap:3px;flex:1 1 auto;min-width:0}
+  /* The stepper (count) + check-in button(s) live together in ONE right-hand cluster so the
+     check-in never drops onto its own line below the name — on a narrow phone the name column
+     shrinks (its text ellipsises) instead, and a two-guide tour wraps its buttons WITHIN this
+     cluster, still on the right. */
+  .bkctrl{display:flex;align-items:center;gap:8px;flex:0 0 auto;flex-wrap:wrap;justify-content:flex-end}
   .bk .nm b{display:block;font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .nmmeta{display:flex;align-items:center;gap:6px;flex-wrap:wrap}   /* platform badge(s) on their own line */
   .nmph{line-height:1}                                             /* phone on its own line, under the platform */
@@ -372,7 +382,7 @@ const BACKUP_PORTAL_URL = "https://script.google.com/macros/s/AKfycbxzl4w3VSVj4T
 /* Bump this string on every portal deploy. It is shown at the bottom of the
    page AND used to auto-reload the phone when a newer build is live, so a fix
    can never be stuck behind a stale cached page again. */
-const PORTAL_VERSION = "2026-12-11-calendar-infinite-weeks";
+const PORTAL_VERSION = "2026-12-11-cal-cards-guides-bkctrl";
 
 /* Fetch our own page fresh (bypassing cache) and, if a newer version is
    deployed, reload once so the phone is always on the latest build. */
@@ -1436,8 +1446,10 @@ function bookingRow(tourId,b,i,canAssign,lang,tour,dayTimes){
   const icons = (wa||noteBtn||moveBtn) ? '<div class="nmicons">'+wa+noteBtn+moveBtn+'</div>' : '';
   return '<div class="bkwrap"><div class="bk"><div class="nm"><b>'+esc(b.name||"—")+'</b>'+
     '<div class="nmmeta">'+badges+'</div>'+ phRow + icons + note + mnote + '</div>'+
-    stepper(tourId,"bk|"+i,b.checkedIn,b.guests,b.guests,b.children)+
-    checkinButtons(tourId,b,i,tour)+
+    '<div class="bkctrl">'+
+      stepper(tourId,"bk|"+i,b.checkedIn,b.guests,b.guests,b.children)+
+      checkinButtons(tourId,b,i,tour)+
+    '</div>'+
     '</div>'+ noteEditor + movePanel + '</div>';
 }
 /* ONE check-in button, OR — on a full tour that has a 2nd guide — two buttons "1/2"
@@ -2044,7 +2056,11 @@ function calWeekHTML(wk){
     slots.forEach(sl=>{
       const tiles=((grid[sl.minutes]||{})[d.key])||[];
       let inner='';
-      tiles.forEach(x=>{ inner+='<span class="caltile'+(x.full?' calfull':'')+'"><span class="calflag">'+esc(x.flag)+'</span><b>'+esc(x.people)+'</b></span>'; });
+      tiles.forEach(x=>{
+        // Red (full) tile carries a top-left badge = guides assigned (1 still needs a 2nd, 2 staffed).
+        const gd = (x.full && x.guides!=null) ? '<span class="calgd" title="Guides assigned">'+esc(x.guides)+'</span>' : '';
+        inner+='<span class="caltile'+(x.full?' calfull':'')+'">'+gd+'<span class="calflag">'+esc(x.flag)+'</span><b>'+esc(x.people)+'</b></span>';
+      });
       t+='<td class="caltd">'+inner+'</td>';
     });
     t+='</tr>';

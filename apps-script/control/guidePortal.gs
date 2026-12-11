@@ -3434,6 +3434,9 @@ function apiCalendar_(p) {
   const days = Math.min(60, Math.max(1, Math.floor(Number(p.days) || 41)));   // one fetch window; the client pages further
   const startKey = addDaysKey_(today, fromOffset);
   const cap = Number(PORTAL.TOUR_FULL_THRESHOLD) || 20;
+  // Always let the manager swipe out to ~6 months even with no bookings that far (so they
+  // see the future SCHEDULE), and further still while bookings run beyond that.
+  const MIN_HORIZON = 182;
   const FLAG = { english: '🇬🇧', spanish: '🇪🇸', french: '🇫🇷', german: '🇩🇪', italian: '🇮🇹' };
   const LANG_ORDER = ['English', 'Spanish', 'French', 'German', 'Italian'];
   const langIdx = function (l) { const i = LANG_ORDER.indexOf(l); return i < 0 ? 99 : i; };
@@ -3508,14 +3511,25 @@ function apiCalendar_(p) {
     });
   });
 
-  // Collapse each cell's per-language totals into sorted flag+count tiles.
+  // Collapse each cell's per-language totals into sorted flag+count tiles. On a FULL (red)
+  // tile also attach how many guides are on it — the weekly-default lead (if any, 1) plus the
+  // manager's extra guides from the 2nd-guide overlay — so a glance shows whether a full tour
+  // has its second guide yet. Only computed for full tiles (cheap: a property read + cached rules).
+  const secondMap = secondGuidesMap_();
   const grid = {};
   Object.keys(acc).forEach(function (m) {
     grid[m] = {};
     Object.keys(acc[m]).forEach(function (dk) {
       grid[m][dk] = Object.keys(acc[m][dk]).map(function (lk) {
         const t = acc[m][dk][lk];
-        return { lang: t.lang, flag: t.flag, people: t.adults + t.children, full: fullTourCount_(t.adults, t.children) >= cap };
+        const full = fullTourCount_(t.adults, t.children) >= cap;
+        const tile = { lang: t.lang, flag: t.flag, people: t.adults + t.children, full: full };
+        if (full) {
+          const primary = weeklyDefaultGuide_(dk, slotTime[m], t.lang) ? 1 : 0;
+          const extras = extraGuidesFromVal_(secondMap[shiftKey_(dk, Number(m), t.lang)]).length;
+          tile.guides = primary + extras;
+        }
+        return tile;
       }).sort(function (a, b) { return langIdx(a.lang) - langIdx(b.lang); });
     });
   });
@@ -3524,7 +3538,8 @@ function apiCalendar_(p) {
   const endKey = dayKeys[dayKeys.length - 1];
   return { ok: true, manager: true, calendar: true, today: today, from: fromOffset, horizonDays: days, cap: cap,
            days: dayCols, slots: slots, grid: grid,
-           lastBookingKey: lastBookingKey, hasMore: !!(lastBookingKey && lastBookingKey > endKey),
+           lastBookingKey: lastBookingKey,
+           hasMore: !!(((fromOffset + days) < MIN_HORIZON) || (lastBookingKey && lastBookingKey > endKey)),
            now: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'HH:mm:ss') };
 }
 

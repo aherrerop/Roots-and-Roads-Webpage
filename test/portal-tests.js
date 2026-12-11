@@ -298,7 +298,10 @@ check('guide History row shows WhatsApp + a clear checked-in/not status (no step
   /\(wa\?'<div class="nmicons">'\+wa\+'<\/div>':''\)\+ note\+mn\+'<\/div>'\+\s*inOut \+/.test(html) && /\.ckst\.in\{/.test(html) && /\.ckst\.out\{/.test(html), null);
 check('WhatsApp icon sits next to the phone (inside .nm), not in the 2-guide button cluster',
   /const icons = \(wa\|\|noteBtn\|\|moveBtn\) \? '<div class="nmicons">'\+wa\+noteBtn\+moveBtn\+'<\/div>' : '';/.test(html) &&
-  /icons \+ note \+ mnote \+ '<\/div>'\+\s*\n?\s*stepper\(tourId/.test(html) && !/wa\+checkinButtons/.test(html), null);
+  /icons \+ note \+ mnote \+ '<\/div>'\+/.test(html) && !/wa\+checkinButtons/.test(html), null);
+check('the stepper + check-in are ONE right-hand cluster (.bkctrl) so check-in never drops below the name',
+  /'<div class="bkctrl">'\+\s*\n?\s*stepper\(tourId[\s\S]*?checkinButtons\(tourId,b,i,tour\)\+\s*\n?\s*'<\/div>'/.test(html) &&
+  /\.bkctrl\{[^}]*flex-wrap:wrap/.test(html) && /\.bk\{[^}]*flex-wrap:nowrap/.test(html), null);
 check('History cards are collapsed by default, with a remembered open set',
   /let HISTORY_OPEN_CARDS=new Set\(\);/.test(html) &&
   /b\.style\.display = HISTORY_OPEN_CARDS\.has\(card\.dataset\.tour\) \? "" : "none";/.test(html) &&

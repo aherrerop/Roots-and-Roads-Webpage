@@ -696,9 +696,11 @@ const calDay = dayNameFromKey_(DATE);
 const wsSheet = control.getSheetByName('Weekly_Schedule');
 const wsLast = wsSheet.getLastRow();
 if (wsLast > 1) wsSheet.getRange(2, 1, wsLast - 1, Math.max(6, wsSheet.getLastColumn())).clearContent();
-wsSheet.getRange(2, 1, 2, 6).setValues([
-  [calDay, '10:30', 'English', 1, '', ''],
-  [calDay, '15:30', 'English', 1, '', '']]);
+control.getSheetByName('Guides').getRange(3, 5, 1, 1).setValue(true);   // Carlos also speaks German (this block runs last)
+wsSheet.getRange(2, 1, 3, 7).setValues([
+  [calDay, '10:30', 'English', 1, '', '', ''],
+  [calDay, '15:30', 'English', 1, '', '', ''],
+  [calDay, '15:30', 'German', 1, '', '', 'Carlos']]);   // col 7 = guide: a German 15:30 lead -> full-tile guide count
 // The calendar reads bookings straight from the BOOKING SHEET language tabs (no horizon cap).
 // Seed a German tab with a 3:30 PM (5) and a 4:00 PM (3) booking TODAY to prove the off-
 // schedule 4 PM folds into the 3:30 column and the counts add up (8). German (no other test
@@ -708,7 +710,7 @@ let deTab = booking.getSheetByName('German Tours') || booking.insertSheet('Germa
 deTab.getRange(1, 1, 1, 10).setValues([['Name', 'Phone', 'Number of Guests', 'Tour date', 'Time', 'Source', 'Income', 'Booking ID', 'Notes', 'Mgr note']]);
 const farKey = dayKey(80);   // ~11 weeks ahead — beyond the old 45-day cap
 deTab.getRange(2, 1, 3, 10).setValues([
-  ['A', '+3460', 5, new Date(DATE + 'T12:00:00'), '3:30 PM', 'GetYourGuide', 50, 'CAL330', '', ''],
+  ['A', '+3460', 20, new Date(DATE + 'T12:00:00'), '3:30 PM', 'GetYourGuide', 50, 'CAL330', '', ''],
   ['B', '+3461', 3, new Date(DATE + 'T12:00:00'), '4:00 PM', 'GetYourGuide', 30, 'CAL400', '', ''],
   ['C', '+3462', 4, new Date(farKey + 'T12:00:00'), '10:30 AM', 'GetYourGuide', 40, 'CALFAR', '', '']]);
 __RRX = {}; bumpCacheVersion_(); __mock.removeRealCache();
@@ -722,9 +724,20 @@ check('no legacy 10:00 (600) or 4 PM (960) column is created', !(cal.slots || []
 const calEn10 = tilesAt(630, DATE).find(t => t.lang === 'English');
 check('the off-schedule 10:00 booking folds into the 10:30 column', !!calEn10 && typeof calEn10.people === 'number' && calEn10.people >= 2, tilesAt(630, DATE));
 check('a tile carries the language FLAG and no guest PII', !!calEn10 && calEn10.flag === '🇬🇧' && !('name' in calEn10) && !('phone' in calEn10), calEn10);
-// The fold: German 3:30 (5) + 4:00 (3) = 8 on the 15:30 column, one merged tile.
+// The fold: German 3:30 (20) + 4:00 (3) = 23 on the 15:30 column, one merged tile (also FULL).
 const calDe1530 = tilesAt(930, DATE).find(t => t.lang === 'German');
-check('4 PM guests fold into 3:30 PM: 5 + 3 = 8 on the 15:30 column', !!calDe1530 && calDe1530.people === 8 && calDe1530.flag === '🇩🇪', calDe1530);
+check('4 PM guests fold into 3:30 PM: 20 + 3 = 23 on the 15:30 column', !!calDe1530 && calDe1530.people === 23 && calDe1530.flag === '🇩🇪', calDe1530);
+// A FULL (red) tile reports the assigned-guide count: the weekly lead (Carlos) = 1.
+check('a full tile reports the number of assigned guides (lead = 1)', !!calDe1530 && calDe1530.full === true && calDe1530.guides === 1, calDe1530);
+// Add a 2nd guide to that full tour via the overlay -> the count becomes 2.
+setSecondGuide_(shiftKey_(DATE, 930, 'German'), 'Albert');
+__RRX = {}; __mock.removeRealCache();
+const cal1b = apiCalendar_({ token: token, from: 0, days: 41 });
+const deFull2 = (((cal1b.grid || {})[930] || {})[DATE] || []).find(t => t.lang === 'German');
+check('adding a 2nd guide to a full tour shows 2 assigned guides', !!deFull2 && deFull2.guides === 2, deFull2);
+// The 6-month floor: the future schedule keeps loading even where there are NO bookings yet.
+const calMid = apiCalendar_({ token: token, from: 100, days: 41 });   // days 100..141, below the 182 floor
+check('the future schedule keeps paging out to the ~6-month floor with no bookings there', calMid.hasMore === true, { end: 141 });
 // Paging: the far-future booking is OUTSIDE this window but the server reports more ahead.
 check('a booking 80 days out is seen -> hasMore + lastBookingKey beyond the window', cal.hasMore === true && cal.lastBookingKey >= farKey && cal.from === 0, { hasMore: cal.hasMore, last: cal.lastBookingKey });
 check('the far-future booking is NOT in this first window grid', !tilesAt(630, farKey).length, tilesAt(630, farKey));
@@ -738,7 +751,7 @@ check('a NON-manager guide is refused the calendar', !!calGuide && calGuide.ok =
 
 // Prove the columns FOLLOW the tab: add a distinctive 12:15 group slot (which the fallback
 // would never invent) and a 12:15 column appears.
-wsSheet.getRange(4, 1, 1, 6).setValues([[calDay, '12:15', 'English', 1, '', '']]);
+wsSheet.getRange(5, 1, 1, 6).setValues([[calDay, '12:15', 'English', 1, '', '']]);
 __RRX = {}; bumpCacheVersion_(); __mock.removeRealCache();
 const cal2 = apiCalendar_({ token: token, from: 0, days: 41 });
 const mins2 = (cal2.slots || []).map(s => s.minutes);
