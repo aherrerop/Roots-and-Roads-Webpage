@@ -3511,11 +3511,24 @@ function apiCalendar_(p) {
     });
   });
 
-  // Collapse each cell's per-language totals into sorted flag+count tiles. On a FULL (red)
-  // tile also attach how many guides are on it — the weekly-default lead (if any, 1) plus the
-  // manager's extra guides from the 2nd-guide overlay — so a glance shows whether a full tour
-  // has its second guide yet. Only computed for full tiles (cheap: a property read + cached rules).
+  // For the FULL-tour guide badge we count the guides ACTUALLY on the shift. The real
+  // assignment (manual or persisted) lives in the Portal Feed column O — read it for windows
+  // that overlap the feed's near-future horizon (full tours are always near-term). A shift with
+  // nobody in column O is relying on the weekly-pattern default, so fall back to that; extra
+  // (2nd..4th) guides always come from the overlay. This is why a hand-assigned lead the weekly
+  // pattern wouldn't name (e.g. Chiara on an Italian tour) now counts.
   const secondMap = secondGuidesMap_();
+  let feedGuideByKey = null;
+  if (fromOffset < (Number(PORTAL.UPCOMING_DAYS) || 45)) {
+    const feed = readPortalFeed_() || {};
+    feedGuideByKey = {};
+    Object.keys(feed).forEach(function (k) {
+      const set = {};
+      (feed[k] || []).forEach(function (r) { const g = String(r.feedGuide || '').trim(); if (g) set[g] = 1; });
+      const names = Object.keys(set);
+      if (names.length) feedGuideByKey[k] = names;
+    });
+  }
   const grid = {};
   Object.keys(acc).forEach(function (m) {
     grid[m] = {};
@@ -3525,9 +3538,13 @@ function apiCalendar_(p) {
         const full = fullTourCount_(t.adults, t.children) >= cap;
         const tile = { lang: t.lang, flag: t.flag, people: t.adults + t.children, full: full };
         if (full) {
-          const primary = weeklyDefaultGuide_(dk, slotTime[m], t.lang) ? 1 : 0;
-          const extras = extraGuidesFromVal_(secondMap[shiftKey_(dk, Number(m), t.lang)]).length;
-          tile.guides = primary + extras;
+          const key = shiftKey_(dk, Number(m), t.lang);
+          const set = {};
+          const fg = feedGuideByKey && feedGuideByKey[key];          // who is actually assigned (feed col O)
+          if (fg && fg.length) { fg.forEach(function (g) { set[g] = 1; }); }
+          else { const wd = weeklyDefaultGuide_(dk, slotTime[m], t.lang); if (wd) set[wd] = 1; }   // else the weekly lead
+          extraGuidesFromVal_(secondMap[key]).forEach(function (g) { if (g) set[g] = 1; });          // + extra guides
+          tile.guides = Object.keys(set).length;
         }
         return tile;
       }).sort(function (a, b) { return langIdx(a.lang) - langIdx(b.lang); });

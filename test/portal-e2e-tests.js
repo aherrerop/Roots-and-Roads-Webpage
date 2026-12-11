@@ -735,6 +735,19 @@ __RRX = {}; __mock.removeRealCache();
 const cal1b = apiCalendar_({ token: token, from: 0, days: 41 });
 const deFull2 = (((cal1b.grid || {})[930] || {})[DATE] || []).find(t => t.lang === 'German');
 check('adding a 2nd guide to a full tour shows 2 assigned guides', !!deFull2 && deFull2.guides === 2, deFull2);
+// REGRESSION (user report: Italian 10:30, 21 guests, said "0 guides" though Chiara was on it).
+// A lead ASSIGNED via the feed (col O) — not named by any weekly rule — must be counted. Italian
+// 10:30 with 21 guests + Chiara in the feed's Guide column + NO Italian weekly rule: the weekly
+// default is '' yet the badge must read 1 (Chiara), because the calendar reads the real assignment.
+let itTab = booking.getSheetByName('Italian Tours') || booking.insertSheet('Italian Tours');
+itTab.getRange(1, 1, 1, 10).setValues([['Name', 'Phone', 'Number of Guests', 'Tour date', 'Time', 'Source', 'Income', 'Booking ID', 'Notes', 'Mgr note']]);
+itTab.getRange(2, 1, 1, 10).setValues([['D', '+3490', 21, new Date(DATE + 'T12:00:00'), '10:30 AM', 'GetYourGuide', 210, 'CALIT1030', '', '']]);
+const itFeedRow = feed.getLastRow() + 1;   // append a feed row carrying col O (Guide) = Chiara
+feed.getRange(itFeedRow, 1, 1, 16).setValues([[DATE, '10:30 AM', 'Italian', 'D', '+3490', 21, 0, 'GetYourGuide', 210, 'CALIT1030', '', '', '', '', 'Chiara', 'booking']]);
+__RRX = {}; bumpCacheVersion_(); __mock.removeRealCache();
+const cal1c = apiCalendar_({ token: token, from: 0, days: 41 });
+const itFull = (((cal1c.grid || {})[630] || {})[DATE] || []).find(t => t.lang === 'Italian');
+check('a lead assigned via the feed (Chiara, no weekly rule) is counted on a full tile', !!itFull && itFull.full === true && itFull.guides === 1, itFull);
 // The 6-month floor: the future schedule keeps loading even where there are NO bookings yet.
 const calMid = apiCalendar_({ token: token, from: 100, days: 41 });   // days 100..141, below the 182 floor
 check('the future schedule keeps paging out to the ~6-month floor with no bookings there', calMid.hasMore === true, { end: 141 });
