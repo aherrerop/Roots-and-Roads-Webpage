@@ -3413,29 +3413,53 @@ function apiHistory_(p) {
 }
 
 /* ======================= MANAGERS-ONLY TOURS CALENDAR =======================
-   A GuruWalk-style WEEK GRID for a manager to glance at / screenshot (and send that
-   image to guides if they want — no links, nothing shared). Columns = days of the
-   week; rows = the two time slots (10:30, 15:30). Each cell holds the tours running
-   then as small tiles: just the language FLAG + the guest count (no language name).
-   Private tours and the Sagrada-exterior (SF) tour are NOT shown. A tile at/over the
-   full-tour cap shows red — the SAME fullTourCount_ rule as the portal's "Full" badge.
-   NO guest PII: only flag, time and head-count. Manager-only + occasional, so it is
-   OFF the guide hot path. */
+   A GuruWalk-style WEEK GRID for a manager to glance at / screenshot (and send that image
+   to guides if they want — no links, nothing shared). Columns = the operative group-tour
+   times from Weekly_Schedule (the manager controls them there); rows = days. Each cell holds
+   the tours running then as small tiles: just the language FLAG + the guest count (no name).
+   Private tours and the Sagrada-exterior (SF) tour are NOT shown. A tile at/over the full-tour
+   cap shows red — the SAME fullTourCount_ rule as the portal's "Full" badge. NO guest PII.
+
+   Reads bookings straight from the BOOKING SHEET (readBookingsIndex_ — ALL future bookings,
+   no 45-day cap), so the calendar can show the whole future of the company. It is PAGED: the
+   client asks for a window (`from` days ahead, `days` long) and loads more as the manager
+   swipes. `hasMore` says a booking exists beyond this window; `lastBookingKey` is the furthest
+   upcoming booking. Manager-only + occasional, so it is OFF the guide hot path. */
 function apiCalendar_(p) {
   const gate = requireManagerToken_(p);
   if (gate) return gate;                                        // managers only (or expired session)
 
   const today = todayKey_();
-  const days = Math.min(PORTAL.UPCOMING_DAYS, Math.max(1, Number(p.days) || 7));   // one week by default
-  const bookingsByKey = readPortalFeed_() || readBookingsIndex_();
-  const schedule = assembleSchedule_(bookingsByKey, days);
+  const fromOffset = Math.max(0, Math.floor(Number(p.from) || 0));
+  const days = Math.min(60, Math.max(1, Math.floor(Number(p.days) || 41)));   // one fetch window; the client pages further
+  const startKey = addDaysKey_(today, fromOffset);
   const cap = Number(PORTAL.TOUR_FULL_THRESHOLD) || 20;
   const FLAG = { english: '🇬🇧', spanish: '🇪🇸', french: '🇫🇷', german: '🇩🇪', italian: '🇮🇹' };
   const LANG_ORDER = ['English', 'Spanish', 'French', 'German', 'Italian'];
+  const langIdx = function (l) { const i = LANG_ORDER.indexOf(l); return i < 0 ? 99 : i; };
 
-  // Columns = each day of the window.
+  // COLUMNS come from Weekly_Schedule — the manager controls them there. Operative GROUP-tour
+  // times only (SF 9:00 and private get no column). Add an 11:00 or drop the 3:30 and the
+  // columns follow. (Off-schedule booking times fold into the nearest column below.)
+  const rules = weeklyRules_() || [];
+  const slotTime = {};
+  rules.forEach(function (r) {
+    if (r.isPrivate || r.sfExt) return;
+    const t = normTime24_(r.time); const mm = timeToMinutes_(t);
+    if (isFinite(mm)) slotTime[mm] = t;
+  });
+  let slotMins = Object.keys(slotTime).map(Number).sort(function (a, b) { return a - b; });
+  if (!slotMins.length) { slotTime[630] = '10:30'; slotTime[930] = '15:30'; slotMins = [630, 930]; }
+  const nearestSlot = function (min) {
+    let best = slotMins[0], bd = Math.abs(min - best);
+    for (let i = 1; i < slotMins.length; i++) { const d = Math.abs(min - slotMins[i]); if (d < bd) { bd = d; best = slotMins[i]; } }
+    return best;
+  };
+
+  // The days of THIS window.
   const dayKeys = [];
-  for (let i = 0; i <= days; i++) dayKeys.push(addDaysKey_(today, i));
+  for (let i = 0; i <= days; i++) dayKeys.push(addDaysKey_(startKey, i));
+  const inWindow = {}; dayKeys.forEach(function (k) { inWindow[k] = true; });
   const dayCols = dayKeys.map(function (k) {
     const pp = k.split('-'); const d = new Date(Number(pp[0]), Number(pp[1]) - 1, Number(pp[2]));
     return { key: k, dayName: Utilities.formatDate(d, Session.getScriptTimeZone(), 'EEE'),
@@ -3443,59 +3467,64 @@ function apiCalendar_(p) {
              isToday: k === today, weekend: (d.getDay() === 0 || d.getDay() === 6) };
   });
 
-  // COLUMNS come from Weekly_Schedule — that is the point: the manager controls the schedule
-  // in that tab and the calendar follows. Read the operative GROUP-tour times straight from
-  // the Weekly_Schedule rules (the authoritative config, feed-path-safe); SF (9:00) and
-  // private rules get NO column. Add an 11:00 or drop the 3:30 in the tab and the columns
-  // change with it. (Legacy off-schedule booking times fold into the nearest column below.)
-  const slotTime = {};
-  (weeklyRules_() || []).forEach(function (rule) {
-    if (rule.isPrivate || rule.sfExt) return;                    // no SF / private column
-    const t = normTime24_(rule.time); const mm = timeToMinutes_(t);
-    if (isFinite(mm)) slotTime[mm] = t;
-  });
-  let slotMins = Object.keys(slotTime).map(Number).sort(function (a, b) { return a - b; });
-  if (!slotMins.length) { slotTime[630] = '10:30'; slotTime[930] = '15:30'; slotMins = [630, 930]; }  // fallback if schedule unreadable
-  // Fold an off-schedule booking time into the NEAREST configured column (old 10:00 → 10:30,
-  // old 4 PM → 3:30), so legacy reservations still show without inventing a stray column.
-  const nearestSlot = function (min) {
-    let best = slotMins[0], bd = Math.abs(min - best);
-    for (let i = 1; i < slotMins.length; i++) { const d = Math.abs(min - slotMins[i]); if (d < bd) { bd = d; best = slotMins[i]; } }
-    return best;
+  // Accumulate adults/children per (column, day, language).
+  const acc = {};
+  const add = function (slotMin, dateKey, language, adults, children) {
+    const bd = acc[slotMin] || (acc[slotMin] = {});
+    const bl = bd[dateKey] || (bd[dateKey] = {});
+    const lk = String(language || '').toLowerCase();
+    const t = bl[lk] || (bl[lk] = { lang: language, flag: FLAG[lk] || '', adults: 0, children: 0 });
+    t.adults += Number(adults || 0); t.children += Number(children || 0);
   };
 
-  // Adults/children accumulate per (column, day, language) so folded shifts ADD UP into one
-  // tile, with "full" recomputed on the total.
-  const grid = {};
-  schedule.forEach(function (s) {
-    if (s.private || s.sfExt) return;                            // no private, no Sagrada (SF 9:00)
-    const bk = bookingsForShift_(bookingsByKey, s);
-    const adults = bk.reduce(function (a, b) { return a + Number(b.guests || 0); }, 0);     // b.guests = adults
-    const children = bk.reduce(function (a, b) { return a + Number(b.children || 0); }, 0);
-    const slotMin = slotTime.hasOwnProperty(s.minutes) ? s.minutes : nearestSlot(s.minutes);  // scheduled time keeps its column; orphan folds to nearest
-    const byDate = grid[slotMin] || (grid[slotMin] = {});
-    const byLang = byDate[s.dateKey] || (byDate[s.dateKey] = {});
-    const lk = String(s.language || '').toLowerCase();
-    const t = byLang[lk] || (byLang[lk] = { lang: s.language, flag: FLAG[lk] || '', adults: 0, children: 0 });
-    t.adults += adults; t.children += children;
+  // Seed the scheduled (possibly empty) group slots for each day in the window, so a tour that
+  // runs by the weekly pattern shows with 0 guests even before anyone books it.
+  dayCols.forEach(function (d) {
+    const wd = dayNameFromKey_(d.key);
+    rules.forEach(function (r) {
+      if (r.isPrivate || r.sfExt || r.day !== wd) return;
+      if (r.activeFrom && d.key < toDateKey_(r.activeFrom)) return;
+      if (r.activeUntil && d.key > toDateKey_(r.activeUntil)) return;
+      const mm = timeToMinutes_(normTime24_(r.time));
+      if (isFinite(mm)) add(slotTime.hasOwnProperty(mm) ? mm : nearestSlot(mm), d.key, r.language, 0, 0);
+    });
+  });
+
+  // Add bookings straight from the BookingSheet (ALL future — no horizon cap). Also track the
+  // furthest upcoming booking so the client knows how far to let the manager swipe.
+  const idx = readBookingsIndex_();
+  let lastBookingKey = '';
+  Object.keys(idx).forEach(function (sk) {
+    const parts = sk.split('|'); const dateKey = parts[0]; const minutes = Number(parts[1]); const langLower = parts[2] || '';
+    if (!dateKey || !Number.isFinite(minutes)) return;
+    (idx[sk] || []).forEach(function (r) {
+      if (isSfExtSource_(r.source)) return;                      // no SF
+      if (/privat/i.test(r.note || '')) return;                  // no private
+      if (dateKey >= today && dateKey > lastBookingKey) lastBookingKey = dateKey;
+      if (!inWindow[dateKey]) return;                            // only this window's days go in the grid
+      const language = LANGUAGES.find(function (l) { return l.toLowerCase() === langLower; }) ||
+                       (langLower.charAt(0).toUpperCase() + langLower.slice(1));
+      add(slotTime.hasOwnProperty(minutes) ? minutes : nearestSlot(minutes), dateKey, language, r.guests, r.children);
+    });
   });
 
   // Collapse each cell's per-language totals into sorted flag+count tiles.
-  const langIdx = function (l) { const i = LANG_ORDER.indexOf(l); return i < 0 ? 99 : i; };
-  Object.keys(grid).forEach(function (m) {
-    Object.keys(grid[m]).forEach(function (dk) {
-      grid[m][dk] = Object.keys(grid[m][dk]).map(function (lk) {
-        const t = grid[m][dk][lk];
+  const grid = {};
+  Object.keys(acc).forEach(function (m) {
+    grid[m] = {};
+    Object.keys(acc[m]).forEach(function (dk) {
+      grid[m][dk] = Object.keys(acc[m][dk]).map(function (lk) {
+        const t = acc[m][dk][lk];
         return { lang: t.lang, flag: t.flag, people: t.adults + t.children, full: fullTourCount_(t.adults, t.children) >= cap };
       }).sort(function (a, b) { return langIdx(a.lang) - langIdx(b.lang); });
     });
   });
 
-  const slots = Object.keys(slotTime).map(Number).sort(function (a, b) { return a - b; })
-    .map(function (m) { return { minutes: m, time: slotTime[m], label: to12h_(slotTime[m]) }; });
-
-  return { ok: true, manager: true, calendar: true, today: today, horizonDays: days, cap: cap,
+  const slots = slotMins.map(function (m) { return { minutes: m, time: slotTime[m], label: to12h_(slotTime[m]) }; });
+  const endKey = dayKeys[dayKeys.length - 1];
+  return { ok: true, manager: true, calendar: true, today: today, from: fromOffset, horizonDays: days, cap: cap,
            days: dayCols, slots: slots, grid: grid,
+           lastBookingKey: lastBookingKey, hasMore: !!(lastBookingKey && lastBookingKey > endKey),
            now: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'HH:mm:ss') };
 }
 

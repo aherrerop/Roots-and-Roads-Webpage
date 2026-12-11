@@ -372,7 +372,7 @@ const BACKUP_PORTAL_URL = "https://script.google.com/macros/s/AKfycbxzl4w3VSVj4T
 /* Bump this string on every portal deploy. It is shown at the bottom of the
    page AND used to auto-reload the phone when a newer build is live, so a fix
    can never be stuck behind a stale cached page again. */
-const PORTAL_VERSION = "2026-12-09-calendar-month-weeks";
+const PORTAL_VERSION = "2026-12-11-calendar-infinite-weeks";
 
 /* Fetch our own page fresh (bypassing cache) and, if a newer version is
    deployed, reload once so the phone is always on the latest build. */
@@ -2001,55 +2001,88 @@ function closeCalendar(){
   document.documentElement.classList.remove("histopen"); document.body.classList.remove("histopen");
   $("calendarPane").innerHTML="";
 }
+// Calendar state: days/slots/grid accumulate across fetches as the manager swipes further.
+let CAL=null;
+const CAL_WIN=41;   // one fetch = 6 weeks (42 days); next window starts right after
 async function calendarRefresh(){
-  let r; try{ r=await api("calendar",{token:store.token, days:34}); }   // ~5 weeks — paged one week at a time (swipe sideways)
-  catch(err){ $("calendarPane").innerHTML='<div class="loaderr"><b>Could not load the calendar.</b>Check your connection and tap Done, then Calendar again.</div>'; return; }
+  CAL={ days:[], slots:[], grid:{}, nextFrom:0, hasMore:true, loading:false, weeksRendered:0 };
+  $("calendarPane").innerHTML='<div class="spin">Loading…</div>';
+  const ok=await calLoadMore();
+  if(ok) renderCalendar();
+}
+// Fetch the next window from the booking sheet and MERGE it into CAL. Returns false on error.
+async function calLoadMore(){
+  if(!CAL || CAL.loading || !CAL.hasMore) return false;
+  CAL.loading=true;
+  let r; try{ r=await api("calendar",{token:store.token, from:CAL.nextFrom, days:CAL_WIN}); }
+  catch(err){ CAL.loading=false; if(!CAL.days.length) $("calendarPane").innerHTML='<div class="loaderr"><b>Could not load the calendar.</b>Check your connection and tap Done, then Calendar again.</div>'; return false; }
+  CAL.loading=false;
   if(!r || !r.ok){
-    if(r && /expired/i.test(r.error||"")){ store.token=""; store.cache=null; location.reload(); return; }
-    $("calendarPane").innerHTML='<div class="empty">'+esc((r&&r.error)||"Could not load the calendar.")+'</div>'; return;
+    if(r && /expired/i.test(r.error||"")){ store.token=""; store.cache=null; location.reload(); return false; }
+    if(!CAL.days.length) $("calendarPane").innerHTML='<div class="empty">'+esc((r&&r.error)||"Could not load the calendar.")+'</div>';
+    CAL.hasMore=false; return false;
   }
+  if(r.slots && r.slots.length) CAL.slots=r.slots;
+  CAL.cap=r.cap;
+  CAL.days=CAL.days.concat(r.days||[]);
+  const g=r.grid||{}; Object.keys(g).forEach(m=>{ CAL.grid[m]=CAL.grid[m]||{}; Object.assign(CAL.grid[m], g[m]); });
+  CAL.nextFrom=(Number(r.from)||0)+(Number(r.horizonDays)||CAL_WIN)+1;   // next window picks up right after this one
+  CAL.hasMore=!!r.hasMore;
   const sub=$("calSub"); if(sub) sub.innerHTML=r.now?'updated '+esc(r.now):'';
-  renderCalendar(r);
+  return true;
 }
 const CAL_MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
 function calMonthLabel(key){ const p=String(key||"").split("-"); return (CAL_MONTHS[Number(p[1])-1]||"")+" "+(p[0]||""); }
-function renderCalendar(r){
-  const pane=$("calendarPane"); const days=r.days||[], slots=r.slots||[], grid=r.grid||{};
-  if(!slots.length || !days.length){ pane.innerHTML='<div class="empty">No tours scheduled.</div>'; return; }
-  // One WEEK per page: days run DOWN as rows, time slots are the (few) columns so each week
-  // fits a phone with no sideways scroll. Swipe left/right (scroll-snap) to the next/prev
-  // week — the whole month in week-size pages. The month name on top follows the page.
-  const weeks=[]; for(let i=0;i<days.length;i+=7) weeks.push(days.slice(i,i+7));
-  const weekTable=(wk)=>{
-    let t='<table class="caltab"><thead><tr><th class="calcorner"></th>';
-    slots.forEach(sl=>{ t+='<th>'+esc(sl.label)+'</th>'; });
-    t+='</tr></thead><tbody>';
-    wk.forEach(d=>{
-      const rc=(d.weekend?' calwknd':'')+(d.isToday?' caltoday':'');
-      t+='<tr class="caltr'+rc+'"><th class="callbl'+rc+'">'+esc(d.label)+'</th>';
-      slots.forEach(sl=>{
-        const tiles=((grid[sl.minutes]||{})[d.key])||[];
-        let inner='';
-        tiles.forEach(x=>{ inner+='<span class="caltile'+(x.full?' calfull':'')+'"><span class="calflag">'+esc(x.flag)+'</span><b>'+esc(x.people)+'</b></span>'; });
-        t+='<td class="caltd">'+inner+'</td>';
-      });
-      t+='</tr>';
+function calWeekHTML(wk){
+  const slots=CAL.slots, grid=CAL.grid;
+  let t='<div class="calweek" data-month="'+esc(calMonthLabel(wk[0].key))+'"><table class="caltab"><thead><tr><th class="calcorner"></th>';
+  slots.forEach(sl=>{ t+='<th>'+esc(sl.label)+'</th>'; });
+  t+='</tr></thead><tbody>';
+  wk.forEach(d=>{
+    const rc=(d.weekend?' calwknd':'')+(d.isToday?' caltoday':'');
+    t+='<tr class="caltr'+rc+'"><th class="callbl'+rc+'">'+esc(d.label)+'</th>';
+    slots.forEach(sl=>{
+      const tiles=((grid[sl.minutes]||{})[d.key])||[];
+      let inner='';
+      tiles.forEach(x=>{ inner+='<span class="caltile'+(x.full?' calfull':'')+'"><span class="calflag">'+esc(x.flag)+'</span><b>'+esc(x.people)+'</b></span>'; });
+      t+='<td class="caltd">'+inner+'</td>';
     });
-    return t+'</tbody></table>';
-  };
-  let h='<div class="calmonth" id="calMonth">'+esc(calMonthLabel(days[0].key))+'</div>';
-  h+='<div class="calpager" id="calPager">';
-  weeks.forEach(wk=>{ h+='<div class="calweek" data-month="'+esc(calMonthLabel(wk[0].key))+'">'+weekTable(wk)+'</div>'; });
-  h+='</div>';
-  h+='<div class="caldots" id="calDots">'+weeks.map((w,i)=>'<span class="caldot'+(i===0?' on':'')+'"></span>').join('')+'</div>';
-  pane.innerHTML=h;
-  // On swipe, show the visible week's month and move the active dot.
-  const pager=$("calPager");
-  if(pager){ pager.onscroll=()=>{
-    const i=Math.round(pager.scrollLeft/Math.max(1,pager.clientWidth));
-    const wk=pager.children[i]; if(wk){ const m=$("calMonth"); if(m) m.textContent=wk.getAttribute("data-month"); }
-    const dots=$("calDots"); if(dots){ for(let k=0;k<dots.children.length;k++) dots.children[k].className="caldot"+(k===i?" on":""); }
-  }; }
+    t+='</tr>';
+  });
+  return t+'</tbody></table></div>';
+}
+function renderCalendar(){
+  const pane=$("calendarPane");
+  if(!CAL.slots.length || !CAL.days.length){ pane.innerHTML='<div class="empty">No tours scheduled.</div>'; return; }
+  // One WEEK per page (days down as rows, time slots as the few columns — fits a phone with no
+  // sideways scroll inside a week). Swipe left/right (scroll-snap) like Tinder to the next/prev
+  // week; more weeks load from the booking sheet as you near the end. Month name on top follows.
+  pane.innerHTML='<div class="calmonth" id="calMonth">'+esc(calMonthLabel(CAL.days[0].key))+'</div>'
+    +'<div class="calpager" id="calPager"></div>'
+    +'<div class="caldots" id="calDots"></div>';
+  CAL.weeksRendered=0;
+  calSyncPages();
+  const pager=$("calPager"); if(pager) pager.onscroll=calOnScroll;
+}
+// Append any newly-loaded WHOLE weeks as pages + dots (windows are 6 weeks, so always whole).
+function calSyncPages(){
+  const pager=$("calPager"), dots=$("calDots"); if(!pager||!dots) return;
+  const totalWeeks=Math.floor(CAL.days.length/7);
+  for(let w=CAL.weeksRendered; w<totalWeeks; w++){
+    pager.insertAdjacentHTML("beforeend", calWeekHTML(CAL.days.slice(w*7, w*7+7)));
+    dots.insertAdjacentHTML("beforeend", '<span class="caldot'+(w===0?" on":"")+'"></span>');
+  }
+  CAL.weeksRendered=totalWeeks;
+}
+function calOnScroll(){
+  const pager=$("calPager"); if(!pager) return;
+  const i=Math.round(pager.scrollLeft/Math.max(1,pager.clientWidth));
+  const wk=pager.children[i]; if(wk){ const m=$("calMonth"); if(m) m.textContent=wk.getAttribute("data-month"); }
+  const dots=$("calDots"); if(dots){ for(let k=0;k<dots.children.length;k++) dots.children[k].className="caldot"+(k===i?" on":""); }
+  // Within 2 pages of the end? Pull the next window from the booking sheet and append it.
+  if(CAL.hasMore && !CAL.loading && i>=pager.children.length-2){
+    calLoadMore().then(ok=>{ if(ok) calSyncPages(); });
+  }
 }
 // "2026-10" -> "October 2026" for the picker + subtitle.
 function monthLabel(ym){
