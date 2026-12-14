@@ -295,6 +295,13 @@ const RNR = {
   // up. Raise MAX_THREADS_AUDIT further if the Errors tab still shows quota errors.
   MAX_THREADS_FAST: 20,
   MAX_THREADS_AUDIT: 60,
+  // The "tour finished -> archive to Done" sweep must look at the OLDEST confirmations, not the
+  // newest: a tour that just finished was BOOKED long ago, so its email is an OLD thread, while
+  // the newest threads are far-future bookings that cannot be done yet. This caps how many
+  // threads that sweep lists per label (one cheap getThreads); it walks them oldest-first and is
+  // time-boxed, so a deep backlog clears over a few runs. Bodies are read only for the threads it
+  // actually checks (and cached per run), so a big cap costs listing, not quota.
+  MAX_THREADS_COMPLETION_SWEEP: 500,
 
   // The reconcile safety net reads EVERY confirmation still in the inbox (= every
   // upcoming, not-yet-run booking), so its cap must cover the whole inbox, not a
@@ -3336,40 +3343,24 @@ function archiveCompletedThreadsByIds_(completedBookings) {
 // Manual cleanup — run from the editor whenever old tour emails pile up. Moves
 // every Confirmation/Modification thread whose tour has already finished to its
 // <Source>/Done label and out of the inbox, regardless of when the sheet row was
-// completed (the normal archive only touches threads that finished on the same
-// run, so a backlog can build up). Once a booking is done, all its working labels
-// are stripped and only Done remains — so anything still showing under
-// Confirmations/Modifications is genuinely upcoming, not just old. Idempotent and
-// safe to re-run; not on a trigger. Stops gracefully if it runs low on time.
+// completed (the normal per-run archive only touches threads that finished on the
+// same run, so a backlog can build up). Once a booking is done, all its working
+// labels are stripped and only Done remains. Idempotent and safe to re-run; not on
+// a trigger. Gives itself a near-full Apps Script budget and stops gracefully if it
+// runs low on time — re-run to finish a very deep backlog.
 function archivePastTourEmails() {
   RNR_RUN_STARTED_AT_ = Date.now();
   RNR_SKIP_PROCESSED_ = false;         // read every labelled thread, not just inbox
+  RNR_RUN_BUDGET_MS_ = 5.5 * 60000;    // the manual tool gets the full ~5.5-min budget (audit shares 3 min)
   resetRunCaches_();
-  let moved = 0, hitLimit = false;
 
+  let moved = 0;
   sourceConfigs_().filter(cfg => cfg.done).forEach(cfg => {
-    if (hitLimit || !GmailApp.getUserLabelByName(cfg.done)) return;
-    const seen = new Set();
-    [cfg.confirm, cfg.modify].filter(Boolean).forEach(labelName => {
-      if (hitLimit) return;
-      const label = getLabel_(labelName);
-      if (!label) return;
-      const threads = label.getThreads(0, RNR.MAX_THREADS_AUDIT) || [];
-      for (const thread of threads) {
-        if (Date.now() - RNR_RUN_STARTED_AT_ > 5.5 * 60000) { hitLimit = true; break; }
-        try {
-          const id = thread.getId();
-          if (seen.has(id)) continue;
-          if (!completedThreadShouldMoveToDone_(thread, cfg.source)) continue;
-          seen.add(id);
-          stripSourceLabelsExcept_(thread, cfg, [cfg.done]);
-          moveThreadOutOfInbox_(thread);
-          moved++;
-        } catch (e) { logError_('archivePastTourEmails ' + cfg.source, e, ''); }
-      }
-    });
+    if (!runHasTimeLeft_()) return;
+    moved += sweepCompletedThreadsForSource_(cfg, new Set());
   });
 
+  const hitLimit = !runHasTimeLeft_();
   if (!hitLimit) {
     try { moveCompletedWebsiteThreadsToDone_(); } catch (e) { /* best effort */ }
     try { moveCompletedViatorConversationThreads_(); } catch (e) { /* best effort */ }
@@ -3380,36 +3371,53 @@ function archivePastTourEmails() {
 }
 
 
-// Audit-time sweep: walk each source's Confirm/Modify labels and move any thread
-// whose tour is over to Done. The costly body-reading backstop for the per-run
-// archive above; runs only on the audit, never on the frequent fast runs.
+// Audit-time sweep: for each source, move any Confirm/Modify thread whose tour is
+// over to Done. The costly body-reading backstop for the per-run archive; runs only
+// on the audit, never on the frequent fast runs.
 function moveCompletedPlatformThreadsToDone_() {
   sourceConfigs_().filter(cfg => cfg.done).forEach(cfg => {
-    if (!GmailApp.getUserLabelByName(cfg.done)) return;
-
-    const activeLabels = [cfg.confirm, cfg.modify].filter(Boolean);
-    const seen = new Set();
-
-    activeLabels.forEach(activeLabelName => {
-      const threads = getThreadsForCompletionSweep_(activeLabelName);
-
-      for (const thread of threads) {
-        if (!runHasTimeLeft_()) break;
-
-        try {
-          const threadKey = thread.getId();
-          if (seen.has(threadKey)) continue;
-          if (!completedThreadShouldMoveToDone_(thread, cfg.source)) continue;
-
-          seen.add(threadKey);
-          stripSourceLabelsExcept_(thread, cfg, [cfg.done]);
-          moveThreadOutOfInbox_(thread);
-        } catch (e) {
-          logError_('moveCompletedPlatformThreadsToDone_ ' + cfg.source, e, activeLabelName);
-        }
-      }
-    });
+    if (!runHasTimeLeft_()) return;
+    sweepCompletedThreadsForSource_(cfg, new Set());
   });
+}
+
+
+// Core sweep for ONE source, shared by the audit and the manual cleanup. Walks the
+// source's Confirm/Modify labels OLDEST-thread-first and moves each thread whose
+// tour has finished to <Source>/Done + out of the inbox. Oldest-first is the whole
+// point: a tour that just finished was BOOKED a while ago, so its email is an OLD
+// thread — the newest threads are far-future bookings that cannot be done yet, which
+// is why a newest-first sweep let finished tours pile up. completedThreadShouldMoveToDone_
+// re-checks the real tour date, so a far-future booking that happens to be old is left
+// alone. Time-boxed via runHasTimeLeft_; returns how many threads it moved.
+function sweepCompletedThreadsForSource_(cfg, seen) {
+  if (!cfg.done || !GmailApp.getUserLabelByName(cfg.done)) return 0;
+  let moved = 0;
+  [cfg.confirm, cfg.modify].filter(Boolean).forEach(labelName => {
+    if (!runHasTimeLeft_()) return;
+    const label = getLabel_(labelName);
+    if (!label) return;
+    let threads = [];
+    try { threads = label.getThreads(0, RNR.MAX_THREADS_COMPLETION_SWEEP) || []; } catch (e) { return; }
+    // getThreads is newest-first; walk it in REVERSE so the oldest (most likely finished)
+    // threads are handled first and a time-boxed run always makes progress on the backlog.
+    for (let i = threads.length - 1; i >= 0; i--) {
+      if (!runHasTimeLeft_()) break;
+      const thread = threads[i];
+      try {
+        const id = thread.getId();
+        if (seen.has(id)) continue;
+        if (!completedThreadShouldMoveToDone_(thread, cfg.source)) continue;
+        seen.add(id);
+        stripSourceLabelsExcept_(thread, cfg, [cfg.done]);
+        moveThreadOutOfInbox_(thread);
+        moved++;
+      } catch (e) {
+        logError_('sweepCompletedThreadsForSource_ ' + cfg.source, e, labelName);
+      }
+    }
+  });
+  return moved;
 }
 
 
