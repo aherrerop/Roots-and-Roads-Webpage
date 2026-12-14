@@ -297,11 +297,13 @@ const RNR = {
   MAX_THREADS_AUDIT: 60,
   // The "tour finished -> archive to Done" sweep must look at the OLDEST confirmations, not the
   // newest: a tour that just finished was BOOKED long ago, so its email is an OLD thread, while
-  // the newest threads are far-future bookings that cannot be done yet. This caps how many
-  // threads that sweep lists per label (one cheap getThreads); it walks them oldest-first and is
-  // time-boxed, so a deep backlog clears over a few runs. Bodies are read only for the threads it
-  // actually checks (and cached per run), so a big cap costs listing, not quota.
-  MAX_THREADS_COMPLETION_SWEEP: 500,
+  // the newest threads are far-future bookings that cannot be done yet. getThreads caps at 500 per
+  // call, so the sweep PAGES the whole label (500 at a time) up to this many threads, then walks
+  // them oldest-first. The cap must exceed the label's real size or the oldest (stuck) threads are
+  // never reached — the exact failure a flat 500-thread window caused: months of newer upcoming
+  // bookings kept the finished tours past position 500, so they piled up in the inbox forever.
+  // Paging lists stubs only (cheap); bodies are read oldest-first, time-boxed and cached per run.
+  MAX_THREADS_COMPLETION_SWEEP: 6000,
 
   // The reconcile safety net reads EVERY confirmation still in the inbox (= every
   // upcoming, not-yet-run booking), so its cap must cover the whole inbox, not a
@@ -3397,13 +3399,30 @@ function sweepCompletedThreadsForSource_(cfg, seen) {
     if (!runHasTimeLeft_()) return;
     const label = getLabel_(labelName);
     if (!label) return;
-    let threads = [];
-    try { threads = label.getThreads(0, RNR.MAX_THREADS_COMPLETION_SWEEP) || []; } catch (e) { return; }
-    // getThreads is newest-first; walk it in REVERSE so the oldest (most likely finished)
-    // threads are handled first and a time-boxed run always makes progress on the backlog.
-    for (let i = threads.length - 1; i >= 0; i--) {
+
+    // getThreads caps at 500 per call, so PAGE through the whole label (stubs only;
+    // bodies are read lazily in the completion check below). A single 500-thread
+    // getThreads(0, 500) only ever sees the newest 500 by date — and the stuck
+    // past-tour threads are the OLDEST, sitting behind months of newer upcoming
+    // bookings, so that flat window never reached them and they piled up. Collecting
+    // every page lets us process oldest-first and actually clear the backlog.
+    const all = [];
+    const PAGE = 500;
+    for (let start = 0; start < RNR.MAX_THREADS_COMPLETION_SWEEP; start += PAGE) {
       if (!runHasTimeLeft_()) break;
-      const thread = threads[i];
+      let batch = [];
+      try { batch = label.getThreads(start, PAGE) || []; } catch (e) { break; }
+      if (!batch.length) break;
+      for (let j = 0; j < batch.length; j++) all.push(batch[j]);
+      if (batch.length < PAGE) break;   // reached the oldest thread
+    }
+
+    // getThreads is newest-first; walk the collected list in REVERSE so the oldest
+    // (most likely finished) threads are handled first and a time-boxed run always
+    // makes progress on the backlog.
+    for (let i = all.length - 1; i >= 0; i--) {
+      if (!runHasTimeLeft_()) break;
+      const thread = all[i];
       try {
         const id = thread.getId();
         if (seen.has(id)) continue;
