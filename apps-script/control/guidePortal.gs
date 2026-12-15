@@ -370,6 +370,7 @@ function doGet(e) {
       out.pollHint = sig.pollSec;
       out.loadLevel = sig.level;
       bumpReqStat_('poll:' + (out.manager ? 'mgr' : 'guide'));   // lane-split study: the poll role split
+      bumpReqStat_('who:' + (out.guide || '?'));                 // lane-split study: per-person poll count
     }
   } else if (p.action === 'guests' || p.action === 'history' || p.action === 'calendar' || p.action === 'guideopts') {
     bumpReqStat_('other');                               // lane-split study: manager-side read actions
@@ -452,12 +453,16 @@ function bumpReqStat_(key) {
 }
 
 // ?action=reqstats — read the tally; &reset=1 zeroes it and stamps the window start.
+// Reports the role split AND per-person poll counts (sorted, heaviest first) so we can
+// rank managers + guides by load and balance them across the two lanes.
 function apiReqStats_(p) {
   const c = CacheService.getScriptCache();
   const keys = ['poll:mgr', 'poll:guide', 'write', 'other'];
   const stamp = function () { return Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd HH:mm:ss'); };
+  const roster = function () { try { return (guidesParsed_().list || []).filter(function (g) { return g && g.name && g.active !== false; }); } catch (e) { return []; } };
   if (p && p.reset) {
     keys.forEach(function (k) { try { c.remove('rs:' + k); } catch (e) {} });
+    roster().forEach(function (g) { try { c.remove('rs:who:' + g.name); } catch (e) {} });
     try { c.put('rs:since', stamp(), 21600); } catch (e) {}
     return { ok: true, reset: true, since: stamp() };
   }
@@ -465,6 +470,10 @@ function apiReqStats_(p) {
   keys.forEach(function (k) { out[k] = Number(c.get('rs:' + k) || 0); });
   out.pollTotal = out['poll:mgr'] + out['poll:guide'];
   out.total = out.pollTotal + out.write + out.other;
+  // Per-person poll counts, heaviest first — the ranking we balance the lanes against.
+  out.people = roster().map(function (g) {
+    return { name: g.name, manager: !!g.manager, polls: Number(c.get('rs:who:' + g.name) || 0) };
+  }).sort(function (a, b) { return b.polls - a.polls; });
   return out;
 }
 
