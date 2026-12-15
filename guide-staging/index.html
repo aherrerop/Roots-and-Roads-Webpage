@@ -792,6 +792,9 @@ async function loadTours(nav){
   if(seq!==LOAD_SEQ) return;                 // a newer load has superseded this one
   if(!r.ok){ if(/expired/i.test(r.error||"")){ store.token=""; store.cache=null; location.reload(); return; }
     onLoadFailed(mkErr("server", r.error||"Server error")); return; }
+  // Mid-session lane re-home: if the server moved us to the other lane (a rebalance), switch
+  // now so the next poll/write uses the new deployment — no need to wait for the next login.
+  if(r.lane && r.lane!==store.lane){ store.lane=r.lane; applyLane_(r.lane); }
   const took = Date.now()-LOAD_START;
   // Report first-paint time and any recovery-after-failure, so the analytics can
   // see real completed-load times (vs the aborts/timeouts reported below).

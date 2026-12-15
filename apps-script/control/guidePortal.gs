@@ -325,6 +325,7 @@ function doGet(e) {
       case 'timings': out = apiTimings_(p); break;
       case 'reqstats': out = apiReqStats_(p); break;   // lane-split study: per-role request tally (temporary)
       case 'lanecheck': out = { ok: true, name: p.name || '', lane: laneForGuide_(p.name || '') }; break;   // lane-split: verify assignment live (no secrets)
+      case 'setlanemap': out = setLaneMap_(p); break;   // lane-split: set/merge PORTAL_LANE_MAP (staging-open, manager-gated on live)
       case 'refreshstaging': out = refreshStagingToLive_(p); break;   // STAGING-ONLY one-shot (ENV-guarded)
       case 'buildreadmodel': out = requireManagerToken_(p) || buildReadModelFile_(); break;   // manager-gated: expensive rebuild
       case 'readmodelcheck': out = requireManagerToken_(p) || readModelCheck_(); break;       // manager-gated: file check
@@ -372,6 +373,7 @@ function doGet(e) {
       out.loadLevel = sig.level;
       bumpReqStat_('poll:' + (out.manager ? 'mgr' : 'guide'));   // lane-split study: the poll role split
       bumpReqStat_('who:' + (out.guide || '?'));                 // lane-split study: per-person poll count
+      if (out.guide) out.lane = laneForGuide_(out.guide);        // carry the lane so the phone can re-home mid-session
     }
   } else if (p.action === 'guests' || p.action === 'history' || p.action === 'calendar' || p.action === 'guideopts') {
     bumpReqStat_('other');                               // lane-split study: manager-side read actions
@@ -948,12 +950,38 @@ function setGuidePassword(email, newPassword) {
 // hash of their name, giving an even ~50/50 default split (what staging uses for now).
 function laneForGuide_(name) {
   const key = normName_(name || '');
-  try {
-    const raw = PropertiesService.getScriptProperties().getProperty('PORTAL_LANE_MAP');
-    if (raw) { const map = JSON.parse(raw); if (map && map[key]) return map[key] === 'B' ? 'B' : 'A'; }
-  } catch (e) { /* a bad/absent map just falls through to the hash default */ }
+  let map = null;
+  try { const raw = PropertiesService.getScriptProperties().getProperty('PORTAL_LANE_MAP'); if (raw) map = JSON.parse(raw); } catch (e) { map = null; }
+  // 1) Known guide (active or inactive) → their assigned lane.
+  if (map && map[key]) return (map[key] === 'B') ? 'B' : 'A';
+  // 2) NEW / unmapped guide → the lane with FEWER people (the lighter lane), so a newcomer
+  //    lands where there's less work and the split self-balances as the team grows.
+  if (map) {
+    let a = 0, b = 0;
+    Object.keys(map).forEach(function (k) { (map[k] === 'B') ? b++ : a++; });
+    if (a !== b) return (a < b) ? 'A' : 'B';
+  }
+  // 3) No map yet (or a dead-even tie): a stable name hash keeps the split deterministic + even.
   let h = 0; for (let i = 0; i < key.length; i++) h = (h + key.charCodeAt(i)) % 1000003;
   return (h % 2 === 0) ? 'A' : 'B';
+}
+
+// Manager-gated on live (ENV-open on staging): set/merge the lane partition PORTAL_LANE_MAP.
+// Pass map=<JSON {name:"A"|"B"}> to assign (merged onto the current map, so you can move ONE
+// guide without resending everyone), or clear=1 to wipe it (back to the lighter-lane default).
+function setLaneMap_(p) {
+  const props = PropertiesService.getScriptProperties();
+  const isStaging = String(props.getProperty('ENV') || '') === 'staging';
+  if (!isStaging) { const gate = requireManagerToken_(p); if (gate) return gate; }   // live: managers only
+  if (p.clear) { props.deleteProperty('PORTAL_LANE_MAP'); return { ok: true, cleared: true }; }
+  let incoming;
+  try { incoming = JSON.parse(p.map || '{}'); } catch (e) { return { ok: false, error: 'map is not valid JSON' }; }
+  let cur = {};
+  try { const raw = props.getProperty('PORTAL_LANE_MAP'); if (raw) cur = JSON.parse(raw) || {}; } catch (e) { cur = {}; }
+  Object.keys(incoming).forEach(function (k) { cur[normName_(k)] = (String(incoming[k]).toUpperCase() === 'B') ? 'B' : 'A'; });
+  props.setProperty('PORTAL_LANE_MAP', JSON.stringify(cur));
+  let a = 0, b = 0; Object.keys(cur).forEach(function (k) { (cur[k] === 'B') ? b++ : a++; });
+  return { ok: true, count: Object.keys(cur).length, laneA: a, laneB: b };
 }
 
 function apiLogin_(p) {
