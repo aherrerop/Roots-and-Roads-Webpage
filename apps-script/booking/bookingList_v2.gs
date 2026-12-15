@@ -4741,7 +4741,15 @@ function sortActiveSheets_() {
     sh.getRange('B:B').setNumberFormat('@');
 
     const rows = sh.getRange(2, 1, sh.getLastRow() - 1, 9).getValues();
-    const bookings = rows.map(row => rowToBooking_(row, sheetName));
+    // Drop blank / phantom rows before rewriting. A blank row maps to a DEFAULT
+    // booking (normalizeBooking_ fills guests=1, income=0, no name/id/date), and
+    // if it is written back it lands as a stray "1 / 0" row — blank date sorts to
+    // the very bottom, so these pile up under the real list and never clear. (That
+    // is exactly what left 6 of them at the foot of the English tab after an old
+    // wipe-and-recover.) isValidBooking_ keeps only real rows: a genuine booking
+    // always has name + id + date + time + language + source, so nothing real is
+    // dropped — and this self-cleans any existing strays on the next sort.
+    const bookings = rows.map(row => rowToBooking_(row, sheetName)).filter(isValidBooking_);
 
     bookings.sort((a, b) => combineDateTime_(a.date, a.time) - combineDateTime_(b.date, b.time));
 
