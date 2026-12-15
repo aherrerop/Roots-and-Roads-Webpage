@@ -379,23 +379,10 @@ const PORTAL_URL = "https://script.google.com/macros/s/AKfycbx_4se8V6uS9xhv43rqN
 // primary is dead / wrong / asking to sign in, api() automatically fails over to this one —
 // so a broken cutover self-heals with no manual rollback. Empty today, so it's a no-op.
 const BACKUP_PORTAL_URL = "https://script.google.com/macros/s/AKfycbxzl4w3VSVj4Tln9H3hcjuNZ_Z7J8zu7iI5ZPq9P4Ag6rZ19-XYgx_qWjFLohAa7iEf/exec";
-/* ---- 2-lane split: route each person to their assigned deployment ----------
-   The server returns `lane` ("A"|"B") at login AND on every tours poll. Lane A =
-   PORTAL_URL (info account), lane B = BACKUP_PORTAL_URL (main account); BOTH read the
-   SAME live data, so a person works identically on either. We default every call to the
-   person's own lane and keep the OTHER lane as the failover, so a dead lane self-heals.
-   Before login (or if the server sends no lane) everything stays on lane A = today's
-   behaviour, so the rollout is graceful: everyone starts on A, then re-homes on first poll. */
-let LANE_BASE = PORTAL_URL;
-let LANE_FAILOVER = BACKUP_PORTAL_URL;
-function applyLane_(lane){
-  if(lane==="B" && BACKUP_PORTAL_URL){ LANE_BASE=BACKUP_PORTAL_URL; LANE_FAILOVER=PORTAL_URL; }
-  else { LANE_BASE=PORTAL_URL; LANE_FAILOVER=BACKUP_PORTAL_URL; }
-}
 /* Bump this string on every portal deploy. It is shown at the bottom of the
    page AND used to auto-reload the phone when a newer build is live, so a fix
    can never be stuck behind a stale cached page again. */
-const PORTAL_VERSION = "2026-12-15-lane-split";
+const PORTAL_VERSION = "2026-12-11-cal-cards-guides-bkctrl";
 
 /* Fetch our own page fresh (bypassing cache) and, if a newer version is
    deployed, reload once so the phone is always on the latest build. */
@@ -423,8 +410,7 @@ function buildUrl(action, params, base){
   // browser-cached copy of the BookingSheet/schedule data. `base` lets a call target the
   // BACKUP deployment on failover; it defaults to the primary PORTAL_URL.
   const q = Object.assign({action, _: Date.now()}, params||{});
-  // Default to the person's assigned lane (LANE_BASE); `base` still overrides it for failover.
-  return (base||LANE_BASE||PORTAL_URL) + "?" + Object.keys(q).map(k=>encodeURIComponent(k)+"="+encodeURIComponent(q[k])).join("&");
+  return (base||PORTAL_URL) + "?" + Object.keys(q).map(k=>encodeURIComponent(k)+"="+encodeURIComponent(q[k])).join("&");
 }
 function mkErr(kind,msg){ const e=new Error(msg); e.kind=kind; return e; }
 function sleep(ms){ return new Promise(r=>setTimeout(r, ms)); }
@@ -441,8 +427,8 @@ async function api(action, params){
     // SAME live data. This makes a broken two-account cutover self-heal with no manual
     // rollback. A TIMEOUT does NOT fail over (the server is alive but overloaded; the backup
     // reads the same sheets, so piling on helps nothing). No-op while BACKUP_PORTAL_URL is "".
-    if(LANE_FAILOVER && err && (err.kind==="auth"||err.kind==="badresp"||err.kind==="network")){
-      try{ return await apiCall(action, params, LANE_FAILOVER); }catch(_){}
+    if(BACKUP_PORTAL_URL && err && (err.kind==="auth"||err.kind==="badresp"||err.kind==="network")){
+      try{ return await apiCall(action, params, BACKUP_PORTAL_URL); }catch(_){}
     }
     // Retry ONCE for a genuine transient drop (a freshly-created deployment 404s
     // for a minute; a request occasionally drops). Do NOT retry an auth error (a
@@ -538,11 +524,7 @@ const store = {
   // All guides). Persisted so a reload keeps you where you were — a manager lives
   // in All tours and shouldn't be bounced back to My tours on every refresh.
   get tab(){ return localStorage.getItem("rr_tab")||""; },
-  set tab(v){ try{ localStorage.setItem("rr_tab", v||""); }catch(e){} },
-  // Which execution lane this person was assigned ("A"|"B"). Persisted so a reload keeps
-  // polling the right deployment BEFORE the next login/poll re-fetches it.
-  get lane(){ return localStorage.getItem("rr_lane")||""; },
-  set lane(v){ try{ localStorage.setItem("rr_lane", v||""); }catch(e){} }
+  set tab(v){ try{ localStorage.setItem("rr_tab", v||""); }catch(e){} }
 };
 let DIRTY={}, TOURS_CACHE=[], MANAGER=false, GUIDES_BY_LANG={}, GUIDE_TOUR_TYPES={};
 let AVAIL_SLOTS=null, GUIDE_VACATIONS={}, BUSY_MAP={};   // inputs for the page-computed assign-dropdown dots
@@ -671,7 +653,7 @@ async function doLogin(){
   try{
     const r=await loginRequest_(email,password);
     if(!r.ok){ $("loginErr").textContent=r.error||"Login failed"; $("loginBtn").disabled=false; return; }
-    store.token=r.token; store.name=r.guide.name; store.lane=r.lane||"A"; applyLane_(store.lane); showDash();
+    store.token=r.token; store.name=r.guide.name; showDash();
   }catch(err){
     const msg = err&&err.kind==="network" ? "Can't reach the server — check your internet connection."
       : err&&err.kind==="timeout" ? "Server took too long — try again."
@@ -715,9 +697,6 @@ function restoreTab(){ switchTab(store.tab || "tours", false); }   // re-apply W
 
 /* ================== LOAD ================== */
 function showDash(){
-  // Route to the remembered lane BEFORE the first poll, so a restored session (reload,
-  // tab re-open) talks to the right deployment without waiting for the next login.
-  applyLane_(store.lane||"A");
   $("loginView").classList.add("hidden"); $("dashView").classList.remove("hidden");
   $("who").textContent=store.name;
   const v=$("ver"); if(v) v.textContent="Portal "+PORTAL_VERSION;
@@ -854,9 +833,6 @@ async function loadTours(nav){
   if(seq!==LOAD_SEQ) return;                 // a newer load has superseded this one
   if(!r.ok){ if(/expired/i.test(r.error||"")){ store.token=""; store.cache=null; location.reload(); return; }
     onLoadFailed(mkErr("server", r.error||"Server error")); return; }
-  // Mid-session lane re-home: if the server moved us to the other lane (a rebalance), switch
-  // now so the next poll/write uses the new deployment — no need to wait for the next login.
-  if(r.lane && r.lane!==store.lane){ store.lane=r.lane; applyLane_(r.lane); }
   const took = Date.now()-LOAD_START;
   // Report first-paint time and any recovery-after-failure, so the analytics can
   // see real completed-load times (vs the aborts/timeouts reported below).
