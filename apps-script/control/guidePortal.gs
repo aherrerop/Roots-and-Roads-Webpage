@@ -331,6 +331,7 @@ function doGet(e) {
       case 'readmodelcheck': out = requireManagerToken_(p) || readModelCheck_(); break;       // manager-gated: file check
       case 'rmset': out = rmSet_(p); break;                            // Stage 2: toggle READMODEL flags (staging only)
       case 'sharedstate': out = sharedStateDiag_(p); break;            // cross-lane shared store: toggle flag + self-test (staging only)
+      case 'seedstate': out = requireManagerToken_(p) || seedPortalStateFromProps_(); break;   // cutover: seed shared tab from THIS lane's props (run on info before flipping the flag)
       case 'toursbench': out = toursBench_(p); break;                  // Stage 2: time apiTours_ file-path vs sheet-path (staging)
       case 'loadtimes': out = loadTimes_(p); break;                    // Stage 3: the 4-scenario load benchmark (staging)
       case 'stamptest': out = stampTest_(p); break;                    // Stage 3: new-booking stamp accept/reject test (staging)
@@ -4089,18 +4090,39 @@ function portalStateSet_(key, val) {
     try { PropertiesService.getScriptProperties().setProperty(key, val); } catch (e) {}
     return;
   }
-  try {
-    var sh = portalStateSheet_();
-    var n = sh.getLastRow();
-    var row = 0;
-    if (n >= 1) {
-      var keys = sh.getRange(1, 1, n, 1).getValues();
-      for (var i = 0; i < keys.length; i++) { if (String(keys[i][0]) === key) { row = i + 1; break; } }
-    }
-    if (!row) row = (n || 0) + 1;
-    sh.getRange(row, 1, 1, 2).setValues([[key, val]]);
-    if (typeof __RRX !== 'undefined' && __RRX && __RRX.pstate) __RRX.pstate[key] = val;
-  } catch (e) { /* best-effort; a missed write is recoverable (overlay re-picked, version re-bumped) */ }
+  try { portalStateWriteRow_(key, val); }
+  catch (e) { /* best-effort; a missed write is recoverable (overlay re-picked, version re-bumped) */ }
+}
+// Raw tab write for ONE key (flag-independent). Used by portalStateSet_ (when ON) and by the
+// one-time seed. Finds the key's row and overwrites it, else appends; keeps the __RRX memo.
+function portalStateWriteRow_(key, val) {
+  val = String(val == null ? '' : val);
+  var sh = portalStateSheet_();
+  var n = sh.getLastRow();
+  var row = 0;
+  if (n >= 1) {
+    var keys = sh.getRange(1, 1, n, 1).getValues();
+    for (var i = 0; i < keys.length; i++) { if (String(keys[i][0]) === key) { row = i + 1; break; } }
+  }
+  if (!row) row = (n || 0) + 1;
+  sh.getRange(row, 1, 1, 2).setValues([[key, val]]);
+  if (typeof __RRX !== 'undefined' && __RRX && __RRX.pstate) __RRX.pstate[key] = val;
+}
+// ONE-TIME cutover seed: copy THIS script's current overlays + version stamps into the shared
+// tab, BEFORE the flag is flipped on either lane. Run it on the AUTHORITATIVE lane (info, which
+// has been serving everyone) so the shared truth starts from info's values — never the other
+// lane's stale copy, and never a lazy seed that races the 5-minute trigger. Flag-independent
+// (writes the tab directly), idempotent (overwrites the same rows), safe to re-run.
+function seedPortalStateFromProps_() {
+  var props = PropertiesService.getScriptProperties();
+  var keys = ['PORTAL_SECOND_GUIDES', 'PORTAL_CLEARED_SLOTS', 'PORTAL_CHECKIN_GUIDE2', 'PORTAL_NOSHOW', 'PORTAL_CACHE_VER', 'PORTAL_FEED_VER'];
+  var seeded = [];
+  keys.forEach(function (k) {
+    var v = props.getProperty(k);
+    if (v != null && v !== '') { portalStateWriteRow_(k, v); seeded.push(k); }
+  });
+  __RRX = {};
+  return { ok: true, seeded: seeded, tabKeys: Object.keys(portalStateAll_()) };
 }
 
 function clearedSlotsSet_() {
@@ -4714,6 +4736,7 @@ function sharedStateDiag_(p) {
   const props = PropertiesService.getScriptProperties();
   if (String(props.getProperty('ENV') || '') !== 'staging') return { ok: false, error: 'staging only' };
   if (p && p.on) { const v = String(p.on).toUpperCase(); props.setProperty('PORTAL_SHARED_STATE', (v === 'ON' || v === '1' || v === 'TRUE') ? 'ON' : 'OFF'); }
+  if (p && String(p.seed || '') === '1') { try { return seedPortalStateFromProps_(); } catch (e) { return { ok: false, error: String(e) }; } }
   const out = { ok: true, flag: props.getProperty('PORTAL_SHARED_STATE') || 'OFF', cacheVer: cacheVersion_(), feedVer: feedCacheVersion_() };
   if (p && String(p.test || '') === '1') {
     const probe = 'hello-' + Date.now();
@@ -4725,6 +4748,24 @@ function sharedStateDiag_(p) {
     __RRX = {}; setExtraGuide_(tkey, 2, '');   // cleanup the test overlay
     __RRX = {}; out.tabKeys = Object.keys(portalStateAll_());
     __RRX = {};
+  }
+  // &apply=1 — prove the overlays, once in the shared tab, actually APPLY to an assembled
+  // schedule (the real read path): set each on a far-future synthetic shift (matches no real
+  // tour), run the appliers, assert they took, then clean up. Zero auth, zero live impact.
+  if (p && String(p.apply || '') === '1') {
+    const mk = function (d) { return { dateKey: d, minutes: 600, language: 'English', sfExt: false, private: false, privIndex: 1, assigned: [] }; };
+    const s1 = mk('2099-01-01'), k1 = shiftKeyFull_(s1);
+    __RRX = {}; setExtraGuide_(k1, 2, 'ApplyCo');
+    __RRX = {}; applySecondGuideOverlay_([s1]); out.secondGuideApplied = s1.secondGuide || null;
+    const s2 = mk('2099-01-02'), k2 = shiftKeyFull_(s2);
+    __RRX = {}; setClearedSlot_(k2, true);
+    __RRX = {}; applyClearedOverlay_([s2]); out.clearedApplied = !!s2.cleared;
+    const s3 = mk('2099-01-03'), k3 = shiftKeyFull_(s3);
+    __RRX = {}; setNoShow_(k3, 'NoShowGuide');
+    __RRX = {}; applyNoShowOverlay_([s3]); out.noShowApplied = !!s3.noShow; out.noShowGuide = s3.noShowGuide || null;
+    __RRX = {}; setExtraGuide_(k1, 2, ''); setClearedSlot_(k2, false); setNoShow_(k3, '');   // cleanup
+    __RRX = {};
+    out.applyOk = (out.secondGuideApplied === 'ApplyCo' && out.clearedApplied === true && out.noShowApplied === true && out.noShowGuide === 'NoShowGuide');
   }
   return out;
 }

@@ -338,7 +338,7 @@ function applyLane_(lane){
    the load split. `save` is the catch-all write (check-in / uncheck-in / no-show / move all
    ride inside its payload); assign / setNote / closeShift are the direct writes. Names are
    lower-cased on compare, and a few extra live-only names are listed defensively. */
-const WRITE_ACTIONS = new Set(["assign","save","setnote","closeshift","checkin","uncheckin","noshow","move","movetime","remove","movebooking"]);
+const WRITE_ACTIONS = new Set(["assign","save","setnote","closeshift","move","noshow","uncheckin","removebooking","checkin","movetime","remove","movebooking"]);
 function isWrite_(action){ return WRITE_ACTIONS.has(String(action||"").toLowerCase()); }
 /* Bump this string on every portal deploy. It is shown at the bottom of the
    page AND used to auto-reload the phone when a newer build is live, so a fix
