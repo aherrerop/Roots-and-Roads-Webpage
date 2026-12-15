@@ -316,7 +316,22 @@ const PORTAL_URL = "https://script.google.com/macros/s/AKfycbzDLE_yaFROM_L1eqG8a
 // info deployment and this becomes the OLD main deployment (same live data). Then if the
 // primary is dead / wrong / asking to sign in, api() automatically fails over to this one —
 // so a broken cutover self-heals with no manual rollback. Empty today, so it's a no-op.
-const BACKUP_PORTAL_URL = "";   // staging has no failover
+// STAGING lane B = a SECOND deployment of the same staging script (same staging data).
+// It lets us prove the 2-lane routing end to end on staging; live will use the two real
+// account deployments. Also serves as lane A's failover here.
+const BACKUP_PORTAL_URL = "https://script.google.com/macros/s/AKfycbxmyz41Cfb8tbYH5DJ9jMUyTsuwzgq3c1cmKzP_qrQYotjm3P50fHpoZvC6McKXSHF0cw/exec";
+/* ---- 2-lane split: route each person to their assigned deployment ----------
+   The server returns `lane` ("A"|"B") at login. Lane A = PORTAL_URL, lane B =
+   BACKUP_PORTAL_URL; BOTH read the SAME live data, so a person works identically on
+   either. We default every call to the person's own lane and keep the OTHER lane as
+   the failover, so a dead lane still self-heals. Before login — or if BACKUP is empty,
+   or the server sends no lane — everything stays on lane A (today's behaviour). */
+let LANE_BASE = PORTAL_URL;
+let LANE_FAILOVER = BACKUP_PORTAL_URL;
+function applyLane_(lane){
+  if(lane==="B" && BACKUP_PORTAL_URL){ LANE_BASE=BACKUP_PORTAL_URL; LANE_FAILOVER=PORTAL_URL; }
+  else { LANE_BASE=PORTAL_URL; LANE_FAILOVER=BACKUP_PORTAL_URL; }
+}
 /* Bump this string on every portal deploy. It is shown at the bottom of the
    page AND used to auto-reload the phone when a newer build is live, so a fix
    can never be stuck behind a stale cached page again. */
@@ -348,7 +363,8 @@ function buildUrl(action, params, base){
   // browser-cached copy of the BookingSheet/schedule data. `base` lets a call target the
   // BACKUP deployment on failover; it defaults to the primary PORTAL_URL.
   const q = Object.assign({action, _: Date.now()}, params||{});
-  return (base||PORTAL_URL) + "?" + Object.keys(q).map(k=>encodeURIComponent(k)+"="+encodeURIComponent(q[k])).join("&");
+  // Default to the person's assigned lane (LANE_BASE); `base` still overrides it for failover.
+  return (base||LANE_BASE||PORTAL_URL) + "?" + Object.keys(q).map(k=>encodeURIComponent(k)+"="+encodeURIComponent(q[k])).join("&");
 }
 function mkErr(kind,msg){ const e=new Error(msg); e.kind=kind; return e; }
 function sleep(ms){ return new Promise(r=>setTimeout(r, ms)); }
@@ -365,8 +381,8 @@ async function api(action, params){
     // SAME live data. This makes a broken two-account cutover self-heal with no manual
     // rollback. A TIMEOUT does NOT fail over (the server is alive but overloaded; the backup
     // reads the same sheets, so piling on helps nothing). No-op while BACKUP_PORTAL_URL is "".
-    if(BACKUP_PORTAL_URL && err && (err.kind==="auth"||err.kind==="badresp"||err.kind==="network")){
-      try{ return await apiCall(action, params, BACKUP_PORTAL_URL); }catch(_){}
+    if(LANE_FAILOVER && err && (err.kind==="auth"||err.kind==="badresp"||err.kind==="network")){
+      try{ return await apiCall(action, params, LANE_FAILOVER); }catch(_){}
     }
     // Retry ONCE for a genuine transient drop (a freshly-created deployment 404s
     // for a minute; a request occasionally drops). Do NOT retry an auth error (a
@@ -462,7 +478,11 @@ const store = {
   // All guides). Persisted so a reload keeps you where you were — a manager lives
   // in All tours and shouldn't be bounced back to My tours on every refresh.
   get tab(){ return localStorage.getItem("rrstg_tab")||""; },
-  set tab(v){ try{ localStorage.setItem("rrstg_tab", v||""); }catch(e){} }
+  set tab(v){ try{ localStorage.setItem("rrstg_tab", v||""); }catch(e){} },
+  // Which execution lane this person was assigned at login ("A"|"B"). Persisted so a
+  // reload keeps polling the right deployment BEFORE the next login re-fetches it.
+  get lane(){ return localStorage.getItem("rrstg_lane")||""; },
+  set lane(v){ try{ localStorage.setItem("rrstg_lane", v||""); }catch(e){} }
 };
 let DIRTY={}, TOURS_CACHE=[], MANAGER=false, GUIDES_BY_LANG={}, GUIDE_TOUR_TYPES={};
 let AVAIL_SLOTS=null, GUIDE_VACATIONS={}, BUSY_MAP={};   // inputs for the page-computed assign-dropdown dots
@@ -591,7 +611,7 @@ async function doLogin(){
   try{
     const r=await loginRequest_(email,password);
     if(!r.ok){ $("loginErr").textContent=r.error||"Login failed"; $("loginBtn").disabled=false; return; }
-    store.token=r.token; store.name=r.guide.name; showDash();
+    store.token=r.token; store.name=r.guide.name; store.lane=r.lane||"A"; applyLane_(store.lane); showDash();
   }catch(err){
     const msg = err&&err.kind==="network" ? "Can't reach the server — check your internet connection."
       : err&&err.kind==="timeout" ? "Server took too long — try again."
@@ -633,6 +653,9 @@ function restoreTab(){ switchTab(store.tab || "tours", false); }   // re-apply W
 
 /* ================== LOAD ================== */
 function showDash(){
+  // Route to the remembered lane BEFORE the first poll, so a restored session (reload,
+  // tab re-open) talks to the right deployment without waiting for the next login.
+  applyLane_(store.lane||"A");
   $("loginView").classList.add("hidden"); $("dashView").classList.remove("hidden");
   $("who").textContent=store.name;
   const v=$("ver"); if(v) v.textContent="Portal "+PORTAL_VERSION;

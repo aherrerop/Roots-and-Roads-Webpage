@@ -324,6 +324,7 @@ function doGet(e) {
       case 'health': out = apiHealth_(); break;
       case 'timings': out = apiTimings_(p); break;
       case 'reqstats': out = apiReqStats_(p); break;   // lane-split study: per-role request tally (temporary)
+      case 'lanecheck': out = { ok: true, name: p.name || '', lane: laneForGuide_(p.name || '') }; break;   // lane-split: verify assignment live (no secrets)
       case 'refreshstaging': out = refreshStagingToLive_(p); break;   // STAGING-ONLY one-shot (ENV-guarded)
       case 'buildreadmodel': out = requireManagerToken_(p) || buildReadModelFile_(); break;   // manager-gated: expensive rebuild
       case 'readmodelcheck': out = requireManagerToken_(p) || readModelCheck_(); break;       // manager-gated: file check
@@ -937,6 +938,24 @@ function setGuidePassword(email, newPassword) {
 }
 
 // action=login -> { ok, token, guide } : check the credentials, hand back a token.
+// --- lane routing (2-lane split) -------------------------------------------
+// Which execution lane a person belongs to: "A" (primary deployment) or "B" (the
+// second account's deployment). BOTH lanes read the SAME live data; the split just
+// stops guides and managers serializing against each other on one owner's runtime.
+// The assignment is an editable config — Script Property PORTAL_LANE_MAP, a JSON map
+// of { normalized-name: "A"|"B" } — so the LIVE partition can be set from measured
+// load WITHOUT redeploying the front-end. Anyone not in the map falls back to a stable
+// hash of their name, giving an even ~50/50 default split (what staging uses for now).
+function laneForGuide_(name) {
+  const key = normName_(name || '');
+  try {
+    const raw = PropertiesService.getScriptProperties().getProperty('PORTAL_LANE_MAP');
+    if (raw) { const map = JSON.parse(raw); if (map && map[key]) return map[key] === 'B' ? 'B' : 'A'; }
+  } catch (e) { /* a bad/absent map just falls through to the hash default */ }
+  let h = 0; for (let i = 0; i < key.length; i++) h = (h + key.charCodeAt(i)) % 1000003;
+  return (h % 2 === 0) ? 'A' : 'B';
+}
+
 function apiLogin_(p) {
   __RRX = {};
 
@@ -953,10 +972,13 @@ function apiLogin_(p) {
   if (!verifyPassword_(guide.password, password)) return { ok: false, error: 'Wrong password' };
   if (!guide.active) return { ok: false, error: 'This guide account is inactive' };
 
-  // Success: issue a signed token and return the guide's name + languages.
+  // Success: issue a signed token and return the guide's name + languages + lane.
+  // `lane` tells the phone which deployment to talk to (the 2-lane split); the current
+  // client ignores it until the lane-routing build lands, so this is safe to ship early.
   return {
     ok: true,
     token: makeToken_(guide.name),
+    lane: laneForGuide_(guide.name),
     guide: { name: guide.name, languages: guide.languages }
   };
 }
