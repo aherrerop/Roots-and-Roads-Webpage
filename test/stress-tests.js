@@ -84,16 +84,21 @@ save('B-A', 'English', '10:00', 2);
 led = readLedgerForGuides_(['Carlos']);
 check('re-check-in after undo works, still ONE row', Object.keys(led.checkins).filter(k => k.indexOf('B-A') !== -1).length === 1, Object.keys(led.checkins));
 
-// 5. SAFETY NET (cannot-miss): a check-in in the ledger but MISSING from the
-//    feed (rebuild race / same-day booking checked in before its feed row) must
-//    still show, via the ledger union. Assign the shift so the check-in lands in
-//    an assigned guide's tab (exactly as production does).
+// 5. SAFETY NET (cannot-miss), feed-authoritative model: the manager read no longer
+//    unions the live ledger on every poll (that was the ~3s cost). The feed carries
+//    every check-in (apiSave_ writes M/N), so the normal poll is feed-only. If the feed
+//    ever LOSES a check-in (a dropped/overwritten feed write), it is not shown on the very
+//    next poll — but the hourly reconcilePortalFeed_ (ledger -> feed) re-adds it. Prove
+//    BOTH halves: the loss is not masked, AND reconcile recovers it.
 __RRX = {};
 apiAssign_({ token: token, dateKey: DATE, time: '10:00', language: 'English', isPrivate: '', guide: 'Carlos', force: '1' });
 save('B-A', 'English', '10:00', 2, 'Carlos');
 writeFeedUncheckin_('B-A');                 // simulate the feed transiently losing the check-in
 __RRX = {}; r = tours();
-check('a check-in in the ledger but MISSING from the feed still shows (cannot-miss safety net)', (findBk(r, '10:00', 'B-A') || {}).checked === true, findBk(r, '10:00', 'B-A'));
+check('a feed that lost a check-in is feed-authoritative on the next poll (no per-load ledger union)', (findBk(r, '10:00', 'B-A') || {}).checked === false, findBk(r, '10:00', 'B-A'));
+reconcilePortalFeed_();                     // the net: the periodic ledger -> feed reconcile
+__RRX = {}; r = tours();
+check('reconcilePortalFeed_ re-adds the ledger check-in to the feed (cannot-miss net recovers it)', (findBk(r, '10:00', 'B-A') || {}).checked === true, findBk(r, '10:00', 'B-A'));
 // clean up: unassign so later sections start neutral
 apiAssign_({ token: token, dateKey: DATE, time: '10:00', language: 'English', isPrivate: '', guide: '', force: '1' });
 

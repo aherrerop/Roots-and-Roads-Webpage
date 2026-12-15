@@ -376,7 +376,7 @@ const uShift = (rUnion.allTours || []).filter(s => s.dateKey === DATE && s.time 
 const uBk = uShift.length ? uShift[0].bookings.find(b => b.bookingId === 'GYGE2E001') : null;
 check('the portal shows the feed check-in via the union read', uBk && uBk.checked === true && uBk.checkedIn === 3, uBk);
 check('the feed keeps the ORIGINAL check-in time (10:03, not reset to 10:09)', uBk && uBk.checkedAt === '10:03', uBk && uBk.checkedAt);
-check('the poll UNIONs the ledger as a cannot-miss safety net (ledger IS read)', rUnion.timings && typeof rUnion.timings.ledger === 'number', rUnion.timings);
+check('the feed-present poll does NOT open the ledger (the ~3s win; feed is authoritative)', rUnion.timings && typeof rUnion.timings.ledger === 'undefined', rUnion.timings);
 
 console.log('--- Correct a check-in count DOWN: the feed + union read follow the save (a group that was not full) ---');
 // A feed row for a booking we will check in, then correct down (not capped).

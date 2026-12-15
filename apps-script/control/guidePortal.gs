@@ -1055,51 +1055,72 @@ function apiTours_(p) {
     });
   }
 
-  // CHECK-INS. The feed (M/N, read above) is the fast source; the LEDGER is the
-  // durable money record. We UNION them — checked in on EITHER counts — so a check-in
-  // the feed transiently missed (a same-day booking checked in before its feed row
-  // existed, or the 5-min rebuild racing the write) is never hidden. The read is
-  // targeted: my own tab, plus — for a manager — today's assigned guides.
+  // CHECK-INS come from the FEED, which is authoritative. apiSave_ writes every check-in
+  // to the feed (cols M/N) the instant it happens, under the same lock as the ledger write;
+  // and the guest list a manager checks in from (apiShiftGuests_) is itself built ONLY from
+  // the feed — so a check-in can only ever target a booking that already has a feed row.
+  // That lets us DROP the per-load ledger union: we no longer open each assigned guide's
+  // monthly Ledger tab on every manager poll (the ~3s that dominated the load and
+  // serialized against — and timed out — the guides' own reloads during an assign burst).
+  //
+  // Safety net, so "never miss a check-in" still holds without the union:
+  //   • The feed write in apiSave_ now retries + logs on failure (writeFeedCheckins_), so a
+  //     ledger-only check-in becomes rare AND visible instead of silent.
+  //   • The hourly reconcilePortalFeed_ pushes ledger -> feed (line ~3715), re-adding any
+  //     check-in that reached the ledger but not the feed.
+  // The Ledger stays the durable money record. The file read-model, when present, still
+  // carries baked-in check-ins (RM.checkins), so a warm manager load is feed + file, no
+  // Sheet ledger read at all.
   const guidesForLedger = function () {
     const g = {}; g[name] = true;
     if (isManager) schedule.forEach(s => { if (s.dateKey <= today) (s.assigned || []).forEach(x => { if (x) g[x] = true; }); });
     return Object.keys(g);
   };
-  // File read-model: the ledger check-ins are baked into the file, so skip the cold ledger
-  // read (3-9s) entirely — the file's `checkins` are the same backstop the ledger provides.
-  const ledger = RM ? { checkins: RM.checkins || {}, reservations: {} } : _t('ledger', function () {
-    // Guides go feed-only: a guide sees only their own tours, each with a feed row, so
-    // the feed already carries every check-in. Skipping the ~1s ledger open keeps a
-    // guide's reload fast. A manager keeps the ledger as a cross-guide backstop.
-    if (!isManager) return { checkins: {}, reservations: {} };
-    try {
-      const guides = guidesForLedger();
-      // Backstop only — it exists to catch the rare ledger check-in with no feed row yet.
-      // Keyed on the guide set + the TTL alone (cachedReadStable_), independent of BOTH
-      // versions: a future assign/move cannot change a past/today check-in, and a check-in
-      // already shows from the FEED, so neither an assign BURST nor a check-in BURST should
-      // force a cold re-read of every guide ledger (3-9s each) and starve the guides' own
-      // loads behind it. It refreshes on the TTL (and the hourly reconcile), which is
-      // ample for a backstop. This is the single biggest cut to the manager poll cost that
-      // was serializing against — and timing out — guide loads during an assign burst.
-      return cachedReadStable_('led:' + guides.slice().sort().join(','),
-                               PORTAL.CACHE_TTL, function () { return readLedgerForGuides_(guides); });
-    } catch (e) {
-      // A transient ledger error must not crash the poll — degrade to feed-only.
-      return { checkins: {}, reservations: {} };
-    }
-  });
-  let priorCheckins = ledger.checkins;              // "key|bookingId" -> { n, at }
+  // When the FEED is present (the normal path) it already carries every check-in — apiSave_
+  // writes M/N under the same lock as the ledger, and the guest list a manager checks in from
+  // (apiShiftGuests_) is itself feed-sourced — so we DON'T open each assigned guide's monthly
+  // Ledger tab (the ~3s that dominated the manager load and serialized against the guides'
+  // own reloads). The net for a feed write that ever missed: the write is now hardened
+  // (writeFeedCheckins_ retries + logs) and the hourly reconcilePortalFeed_ pushes ledger ->
+  // feed. When the feed is ABSENT (first rollout / broken feed) the fallback bookings come
+  // from the language tabs, which have NO check-in column — so THERE we must still union the
+  // ledger, exactly as before, or a check-in would vanish. Guides are always feed-only.
+  const ledger = RM ? { checkins: RM.checkins || {}, reservations: {} }
+    : (hasFeed || !isManager) ? { checkins: {}, reservations: {} }
+    : _t('ledger', function () {
+        try {
+          const guides = guidesForLedger();
+          // Keyed on the guide set + TTL alone (cachedReadStable_), independent of both cache
+          // versions, so an assign/check-in burst can't force a cold re-read of every ledger.
+          return cachedReadStable_('led:' + guides.slice().sort().join(','),
+                                   PORTAL.CACHE_TTL, function () { return readLedgerForGuides_(guides); });
+        } catch (e) {
+          return { checkins: {}, reservations: {} };   // transient ledger error: degrade to feed-only
+        }
+      });
+  let priorCheckins = ledger.checkins;              // feed-authoritative when hasFeed; ledger union only on the no-feed fallback
   const g2ck = checkinGuide2Set_();                 // bookingId -> dateKey for guests checked in under a 2nd guide
 
   // A finished tour's feed rows age out at 23:00, so a tour that already ran but lost
   // its feed rows pulls its guest list from the Completed Log (and the ledger).
-  const needBackfill = schedule.some(s => s.dateKey <= today &&
+  // Only STRICTLY-PAST days can be in that state: today's feed rows are still present
+  // (they haven't aged out yet), so a today slot with no rows is simply empty — not
+  // "lost" — and needs no backfill. Gating on `< today` (not `<= today`) means a normal
+  // forward load (today..+3, no past dates) never backfills, so it never opens the ledger.
+  const needBackfill = schedule.some(s => s.dateKey < today &&
     !((bookingsByKey[shiftKey_(s.dateKey, s.minutes, s.language)] || []).length));
   if (needBackfill) {
     _t('backfill', function () {
       const doneByKey = cachedRead_('cl', PORTAL.CACHE_TTL, readCompletedLogReservations_);
-      const ledgerByKey = ledger.reservations;
+      // A finished tour aged its feed rows out AND isn't in the Completed Log yet — only
+      // THEN open the Ledger for its roster. This is now the ONLY read-time ledger touch,
+      // and it fires on a backfill (a past tour missing its rows), never on a normal load.
+      // RM already carries reservations when the file read-model is on.
+      let ledgerByKey = ledger.reservations || {};
+      if (isManager && !Object.keys(ledgerByKey).length) {
+        try { ledgerByKey = readLedgerForGuides_(guidesForLedger()).reservations || {}; }
+        catch (e) { ledgerByKey = {}; }               // transient ledger error: fall back to Completed Log only
+      }
       new Set(Object.keys(doneByKey).concat(Object.keys(ledgerByKey))).forEach(k => {
         if (!bookingsByKey[k] || !bookingsByKey[k].length) {
           bookingsByKey[k] = doneByKey[k] || ledgerByKey[k];
@@ -3066,30 +3087,53 @@ function writeFeedCheckin_(bookingId, checkedIn, checkedAt) {
 // save lists are touched; the first recorded check-in TIME is kept. `updates` =
 // [{ bookingId, checkedIn }]; `at` = HH:mm for a first check-in.
 function writeFeedCheckins_(updates, at) {
-  try {
-    const want = {};
-    (updates || []).forEach(u => { if (u && u.bookingId) want[String(u.bookingId).trim()] = Math.max(0, Number(u.checkedIn || 0)); });
-    if (!Object.keys(want).length) return false;
-    const sh = bookingSS_().getSheetByName('Portal Feed');
-    if (!sh || sh.getLastRow() < 2) return false;
-    const n = sh.getLastRow() - 1;
-    const rng = sh.getRange(2, 10, n, 5).getValues();   // J..N (0=id … 3=M count, 4=N time)
-    let changed = false;
-    for (let i = 0; i < n; i++) {
-      const id = String(rng[i][0] || '').trim();
-      if (!(id in want)) continue;
-      const finalCount = want[id];                       // exact: the save is the source of truth (lets a count be corrected down)
-      const finalTime = String(rng[i][4] || '').trim() || String(at || '');
-      if (finalCount !== Number(rng[i][3] || 0) || finalTime !== String(rng[i][4] || '').trim()) {
-        rng[i][3] = finalCount; rng[i][4] = finalTime; changed = true;
+  const want = {};
+  (updates || []).forEach(u => { if (u && u.bookingId) want[String(u.bookingId).trim()] = Math.max(0, Number(u.checkedIn || 0)); });
+  const wantIds = Object.keys(want);
+  if (!wantIds.length) return false;
+  // The feed is authoritative on read (the manager poll no longer unions the live ledger),
+  // so a dropped feed write would hide a check-in until the hourly reconcile. Write with ONE
+  // retry, and if it still fails, LOG it — a logged failure makes a would-be-silent gap
+  // visible; the hourly reconcilePortalFeed_ (ledger -> feed) remains the net.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const sh = bookingSS_().getSheetByName('Portal Feed');
+      if (!sh || sh.getLastRow() < 2) return false;
+      const n = sh.getLastRow() - 1;
+      const rng = sh.getRange(2, 10, n, 5).getValues();   // J..N (0=id … 3=M count, 4=N time)
+      let changed = false;
+      const seen = {};
+      for (let i = 0; i < n; i++) {
+        const id = String(rng[i][0] || '').trim();
+        if (!(id in want)) continue;
+        seen[id] = true;
+        const finalCount = want[id];                       // exact: the save is the source of truth (lets a count be corrected down)
+        const finalTime = String(rng[i][4] || '').trim() || String(at || '');
+        if (finalCount !== Number(rng[i][3] || 0) || finalTime !== String(rng[i][4] || '').trim()) {
+          rng[i][3] = finalCount; rng[i][4] = finalTime; changed = true;
+        }
       }
+      if (changed) {
+        sh.getRange(2, 14, n, 1).setNumberFormat('@');                 // N (time) as text
+        sh.getRange(2, 13, n, 2).setValues(rng.map(r => [r[3], r[4]])); // M:N in one write
+      }
+      // A check-in whose booking has NO feed row lives only in the ledger until the next
+      // reconcile. With a feed-sourced guest list (apiShiftGuests_) this should never happen;
+      // if it ever does, log it so the gap is visible instead of silent.
+      const missing = wantIds.filter(id => !seen[id]);
+      if (missing.length) {
+        try { portalLog_('writeFeedCheckins_', 0, false, 'no feed row for ' + missing.slice(0, 12).join(',')); } catch (e) {}
+      }
+      return true;
+    } catch (e) {
+      if (attempt === 1) {
+        try { portalLog_('writeFeedCheckins_', 0, false, 'write failed: ' + String(e).slice(0, 160)); } catch (e2) {}
+        return false;
+      }
+      Utilities.sleep(150);   // brief backoff, then one retry
     }
-    if (changed) {
-      sh.getRange(2, 14, n, 1).setNumberFormat('@');                 // N (time) as text
-      sh.getRange(2, 13, n, 2).setValues(rng.map(r => [r[3], r[4]])); // M:N in one write
-    }
-    return true;
-  } catch (e) { return false; }
+  }
+  return false;
 }
 
 // Clear a booking's check-in (M/N -> blank) on the live Portal Feed AND the Past2Days
