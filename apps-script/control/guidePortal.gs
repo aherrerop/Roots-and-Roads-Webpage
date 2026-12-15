@@ -323,6 +323,7 @@ function doGet(e) {
       case 'clientlog': out = apiClientLog_(p); break;
       case 'health': out = apiHealth_(); break;
       case 'timings': out = apiTimings_(p); break;
+      case 'reqstats': out = apiReqStats_(p); break;   // lane-split study: per-role request tally (temporary)
       case 'refreshstaging': out = refreshStagingToLive_(p); break;   // STAGING-ONLY one-shot (ENV-guarded)
       case 'buildreadmodel': out = requireManagerToken_(p) || buildReadModelFile_(); break;   // manager-gated: expensive rebuild
       case 'readmodelcheck': out = requireManagerToken_(p) || readModelCheck_(); break;       // manager-gated: file check
@@ -358,6 +359,7 @@ function doGet(e) {
     const wtim = (out && out.timings) ?
       ' | ' + Object.keys(out.timings).map(function (k) { return k + '=' + out.timings[k] + 'ms'; }).join(' ') : '';
     portalLog_(p.action, ms, !!(out && out.ok), detail + wtim);
+    bumpReqStat_('write');                               // lane-split study (all mutations are manager)
 
   // A tours READ feeds the contention signal and carries back a poll hint; it is
   // only logged when slow, so the routine fast polls don't flood the log.
@@ -367,7 +369,10 @@ function doGet(e) {
       const sig = recordLoadSignal_(ms);
       out.pollHint = sig.pollSec;
       out.loadLevel = sig.level;
+      bumpReqStat_('poll:' + (out.manager ? 'mgr' : 'guide'));   // lane-split study: the poll role split
     }
+  } else if (p.action === 'guests' || p.action === 'history' || p.action === 'calendar' || p.action === 'guideopts') {
+    bumpReqStat_('other');                               // lane-split study: manager-side read actions
     // Log a slow load with its per-phase breakdown so we can see where the time went.
     if (ms > PORTAL.SLOW_MS) {
       const tim = (out && out.timings) ?
@@ -430,6 +435,37 @@ function portalLog_(action, ms, ok, detail) {
     const last = sh.getLastRow();
     if (last > 700) sh.deleteRows(2, last - 500);
   } catch (e) { /* never let logging break a request */ }
+}
+
+// --- lane-split study: cheap per-role request tally -------------------------
+// Count requests by role so we can size a 2-lane split (guides vs managers). Uses
+// CacheService, not the sheet: Apps Script serialises executions, so the read-add-write
+// is effectively atomic (no lost increments under concurrency), and it adds ~1ms with
+// zero sheet I/O. Cache-based, so treat the totals as a close approximation (a rare
+// eviction would only undercount). TEMPORARY — remove once the split is decided.
+function bumpReqStat_(key) {
+  try {
+    const c = CacheService.getScriptCache();
+    const k = 'rs:' + key;
+    c.put(k, String(Number(c.get(k) || 0) + 1), 21600);   // refresh a 6h window on each hit
+  } catch (e) { /* best-effort; a dropped count never affects the request */ }
+}
+
+// ?action=reqstats — read the tally; &reset=1 zeroes it and stamps the window start.
+function apiReqStats_(p) {
+  const c = CacheService.getScriptCache();
+  const keys = ['poll:mgr', 'poll:guide', 'write', 'other'];
+  const stamp = function () { return Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd HH:mm:ss'); };
+  if (p && p.reset) {
+    keys.forEach(function (k) { try { c.remove('rs:' + k); } catch (e) {} });
+    try { c.put('rs:since', stamp(), 21600); } catch (e) {}
+    return { ok: true, reset: true, since: stamp() };
+  }
+  const out = { ok: true, since: c.get('rs:since') || '(unknown)', now: stamp() };
+  keys.forEach(function (k) { out[k] = Number(c.get('rs:' + k) || 0); });
+  out.pollTotal = out['poll:mgr'] + out['poll:guide'];
+  out.total = out.pollTotal + out.write + out.other;
+  return out;
 }
 
 // --- Short-lived read cache -------------------------------------------------
