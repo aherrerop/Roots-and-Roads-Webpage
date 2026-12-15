@@ -407,9 +407,22 @@ function portalLog_(action, ms, ok, detail) {
       sh.setFrozenRows(1);
     }
 
-    // Append the line (detail is capped so one row can't blow up).
+    // Keep the "When" column as literal TEXT (once). The control spreadsheet's own time zone
+    // isn't Madrid, so a bare "yyyy-MM-dd HH:mm:ss" written here was auto-parsed into a Date
+    // in THAT zone and read back shifted (it showed +9h on the timings endpoint). Forcing the
+    // column to text stores the Madrid stamp verbatim — what we write is what you read.
+    try {
+      const props = PropertiesService.getScriptProperties();
+      if (props.getProperty('PORTAL_LOG_WHEN_TEXT') !== '1') {
+        sh.getRange(1, 1, sh.getMaxRows(), 1).setNumberFormat('@');
+        props.setProperty('PORTAL_LOG_WHEN_TEXT', '1');
+      }
+    } catch (e) { /* best-effort; a non-text column only costs timestamp readability */ }
+
+    // Append the line (detail is capped so one row can't blow up). Stamp explicitly in Madrid,
+    // the same zone apiHealth_ uses, so the log and health always agree.
     sh.appendRow([
-      Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss'),
+      Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd HH:mm:ss'),
       action, ms, ok ? 'OK' : 'ERROR', String(detail || '').slice(0, 300)
     ]);
 
