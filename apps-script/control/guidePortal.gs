@@ -500,7 +500,10 @@ function cacheVersion_() {
 }
 function bumpCacheVersion_() {
   try {
-    portalStateSet_('PORTAL_CACHE_VER', String((Number(portalStateGet_('PORTAL_CACHE_VER')) || 0) + 1));
+    // Monotonic millisecond clock, never below prior+1. Across lanes the only overlap left is
+    // two writes in the SAME millisecond (was: any read-modify-write overlap); the cache TTL
+    // backstops even that. Any change still invalidates both lanes (equality compare, not order).
+    portalStateSet_('PORTAL_CACHE_VER', String(Math.max((Number(portalStateGet_('PORTAL_CACHE_VER')) || 0) + 1, Date.now())));
   } catch (e) { /* best-effort; a missed bump only means <=TTL staleness */ }
   bumpRespVersion_();   // a schedule change also invalidates the per-user whole-response view
 }
@@ -517,7 +520,9 @@ function feedCacheVersion_() {
 }
 function bumpFeedCacheVersion_() {
   try {
-    portalStateSet_('PORTAL_FEED_VER', String((Number(portalStateGet_('PORTAL_FEED_VER')) || 0) + 1));
+    // Same monotonic-ms scheme as bumpCacheVersion_ — this stamp has two writers on live
+    // (info's funneled check-ins + main's booking trigger), so collision-resistance matters most here.
+    portalStateSet_('PORTAL_FEED_VER', String(Math.max((Number(portalStateGet_('PORTAL_FEED_VER')) || 0) + 1, Date.now())));
   } catch (e) { /* best-effort */ }
   bumpRespVersion_();   // a feed change (check-in/move/note) also invalidates the per-user view
 }
@@ -4767,6 +4772,7 @@ function sharedStateDiag_(p) {
     __RRX = {};
     out.applyOk = (out.secondGuideApplied === 'ApplyCo' && out.clearedApplied === true && out.noShowApplied === true && out.noShowGuide === 'NoShowGuide');
   }
+  if (p && String(p.dump || '') === '1') { __RRX = {}; out.tab = portalStateAll_(); }   // show the raw shared tab (staging)
   return out;
 }
 
