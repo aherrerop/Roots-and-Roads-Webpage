@@ -332,10 +332,18 @@ function applyLane_(lane){
   if(lane==="B" && BACKUP_PORTAL_URL){ LANE_BASE=BACKUP_PORTAL_URL; LANE_FAILOVER=PORTAL_URL; }
   else { LANE_BASE=PORTAL_URL; LANE_FAILOVER=BACKUP_PORTAL_URL; }
 }
+/* WRITE FUNNEL: every mutation runs on ONE lane — the PRIMARY (PORTAL_URL) — so the two
+   lanes can never write the shared sheet/overlays at the same instant (the live lanes are
+   separate scripts; their locks don't cross). Reads stay on the person's assigned lane for
+   the load split. `save` is the catch-all write (check-in / uncheck-in / no-show / move all
+   ride inside its payload); assign / setNote / closeShift are the direct writes. Names are
+   lower-cased on compare, and a few extra live-only names are listed defensively. */
+const WRITE_ACTIONS = new Set(["assign","save","setnote","closeshift","checkin","uncheckin","noshow","move","movetime","remove","movebooking"]);
+function isWrite_(action){ return WRITE_ACTIONS.has(String(action||"").toLowerCase()); }
 /* Bump this string on every portal deploy. It is shown at the bottom of the
    page AND used to auto-reload the phone when a newer build is live, so a fix
    can never be stuck behind a stale cached page again. */
-const PORTAL_VERSION = "2026-11-26-note-instant-newnote";
+const PORTAL_VERSION = "2026-12-15-write-funnel";
 
 /* Fetch our own page fresh (bypassing cache) and, if a newer version is
    deployed, reload once so the phone is always on the latest build. */
@@ -363,8 +371,10 @@ function buildUrl(action, params, base){
   // browser-cached copy of the BookingSheet/schedule data. `base` lets a call target the
   // BACKUP deployment on failover; it defaults to the primary PORTAL_URL.
   const q = Object.assign({action, _: Date.now()}, params||{});
-  // Default to the person's assigned lane (LANE_BASE); `base` still overrides it for failover.
-  return (base||LANE_BASE||PORTAL_URL) + "?" + Object.keys(q).map(k=>encodeURIComponent(k)+"="+encodeURIComponent(q[k])).join("&");
+  // Writes ALWAYS target the primary lane (PORTAL_URL); reads use the person's assigned lane
+  // (LANE_BASE). An explicit `base` (a failover retry) overrides either.
+  const home = isWrite_(action) ? PORTAL_URL : (LANE_BASE||PORTAL_URL);
+  return (base||home||PORTAL_URL) + "?" + Object.keys(q).map(k=>encodeURIComponent(k)+"="+encodeURIComponent(q[k])).join("&");
 }
 function mkErr(kind,msg){ const e=new Error(msg); e.kind=kind; return e; }
 function sleep(ms){ return new Promise(r=>setTimeout(r, ms)); }
@@ -381,8 +391,12 @@ async function api(action, params){
     // SAME live data. This makes a broken two-account cutover self-heal with no manual
     // rollback. A TIMEOUT does NOT fail over (the server is alive but overloaded; the backup
     // reads the same sheets, so piling on helps nothing). No-op while BACKUP_PORTAL_URL is "".
-    if(LANE_FAILOVER && err && (err.kind==="auth"||err.kind==="badresp"||err.kind==="network")){
-      try{ return await apiCall(action, params, LANE_FAILOVER); }catch(_){}
+    // A write's home is the primary, so its failover is the BACKUP account; a read's
+    // failover is the other lane. (If the primary is DOWN there is no concurrent writer on
+    // it, so writing to the backup can't race — it's the right place to self-heal to.)
+    const failTo = isWrite_(action) ? BACKUP_PORTAL_URL : LANE_FAILOVER;
+    if(failTo && err && (err.kind==="auth"||err.kind==="badresp"||err.kind==="network")){
+      try{ return await apiCall(action, params, failTo); }catch(_){}
     }
     // Retry ONCE for a genuine transient drop (a freshly-created deployment 404s
     // for a minute; a request occasionally drops). Do NOT retry an auth error (a
