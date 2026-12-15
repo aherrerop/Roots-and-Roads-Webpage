@@ -982,10 +982,26 @@ function apiTours_(p) {
   const RM = _t('rmfile', function () { return readModelFromFile_(offerHorizonDays); });
 
   const feedRead = RM ? { byKey: RM.feed, hasFeed: true } : _t('book', function () {
-    return cachedRead_('bk:' + feedCacheVersion_(), PORTAL.CACHE_TTL, function () {
-      const f = readPortalFeed_();
-      return f ? { byKey: f, hasFeed: true } : { byKey: readBookingsIndex_(), hasFeed: false };
-    });
+    // Same cache key cachedRead_('bk:'+feedVer) would build, but we manage it by hand so we
+    // can cache ONLY a successful feed read. A hasFeed:false result must NOT be cached: the
+    // feed read can miss transiently (the BookingSheet momentarily unreadable under
+    // contention — "Service Spreadsheets failed" — or the feed empty for an instant mid-
+    // rebuild), and a cached miss would poison the WHOLE TTL window: every poll in it would
+    // drop to the slow no-feed + ledger fallback until a mutation or the TTL cleared it.
+    // Not caching the miss makes one miss cost ONE load; the next poll re-reads and recovers.
+    const ckey = 'rd:bk:' + feedCacheVersion_() + ':' + cacheVersion_();
+    let cache = null;
+    try { cache = CacheService.getScriptCache(); const hit = cache.get(ckey); if (hit) return JSON.parse(hit); }
+    catch (e) { cache = null; }
+    // Retry the open ONCE on a transient miss before giving up for this one load.
+    let f = readPortalFeed_();
+    if (!f) { try { Utilities.sleep(120); } catch (e) {} f = readPortalFeed_(); }
+    if (f) {
+      const val = { byKey: f, hasFeed: true };
+      try { if (cache) { const s = JSON.stringify(val); if (s.length < 95000) cache.put(ckey, s, PORTAL.CACHE_TTL); } } catch (e) {}
+      return val;
+    }
+    return { byKey: readBookingsIndex_(), hasFeed: false };   // miss: NOT cached, so the next poll recovers
   });
   const bookingsByKey = feedRead.byKey;
   const hasFeed = feedRead.hasFeed;
