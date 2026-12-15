@@ -330,6 +330,7 @@ function doGet(e) {
       case 'buildreadmodel': out = requireManagerToken_(p) || buildReadModelFile_(); break;   // manager-gated: expensive rebuild
       case 'readmodelcheck': out = requireManagerToken_(p) || readModelCheck_(); break;       // manager-gated: file check
       case 'rmset': out = rmSet_(p); break;                            // Stage 2: toggle READMODEL flags (staging only)
+      case 'sharedstate': out = sharedStateDiag_(p); break;            // cross-lane shared store: toggle flag + self-test (staging only)
       case 'toursbench': out = toursBench_(p); break;                  // Stage 2: time apiTours_ file-path vs sheet-path (staging)
       case 'loadtimes': out = loadTimes_(p); break;                    // Stage 3: the 4-scenario load benchmark (staging)
       case 'stamptest': out = stampTest_(p); break;                    // Stage 3: new-booking stamp accept/reject test (staging)
@@ -491,13 +492,14 @@ function apiReqStats_(p) {
 // cacheVersion_ reads the current version; bumpCacheVersion_ advances it to
 // invalidate everything cached under the old one.
 function cacheVersion_() {
-  try { return PropertiesService.getScriptProperties().getProperty('PORTAL_CACHE_VER') || '0'; }
+  // Shared across lanes when PORTAL_SHARED_STATE=ON (portalStateGet_ falls back to the
+  // per-script property when OFF), so a write on one lane invalidates the other's caches.
+  try { return portalStateGet_('PORTAL_CACHE_VER') || '0'; }
   catch (e) { return '0'; }
 }
 function bumpCacheVersion_() {
   try {
-    const p = PropertiesService.getScriptProperties();
-    p.setProperty('PORTAL_CACHE_VER', String((Number(p.getProperty('PORTAL_CACHE_VER')) || 0) + 1));
+    portalStateSet_('PORTAL_CACHE_VER', String((Number(portalStateGet_('PORTAL_CACHE_VER')) || 0) + 1));
   } catch (e) { /* best-effort; a missed bump only means <=TTL staleness */ }
   bumpRespVersion_();   // a schedule change also invalidates the per-user whole-response view
 }
@@ -507,13 +509,14 @@ function bumpCacheVersion_() {
 // what lets a check-in show immediately without making every post-check-in load
 // cold (which would be the worst possible moment to slow down).
 function feedCacheVersion_() {
-  try { return PropertiesService.getScriptProperties().getProperty('PORTAL_FEED_VER') || '0'; }
+  // Shared across lanes when PORTAL_SHARED_STATE=ON (see cacheVersion_): a check-in on one
+  // lane must refresh the feed on the other, so this stamp lives in the shared store too.
+  try { return portalStateGet_('PORTAL_FEED_VER') || '0'; }
   catch (e) { return '0'; }
 }
 function bumpFeedCacheVersion_() {
   try {
-    const p = PropertiesService.getScriptProperties();
-    p.setProperty('PORTAL_FEED_VER', String((Number(p.getProperty('PORTAL_FEED_VER')) || 0) + 1));
+    portalStateSet_('PORTAL_FEED_VER', String((Number(portalStateGet_('PORTAL_FEED_VER')) || 0) + 1));
   } catch (e) { /* best-effort */ }
   bumpRespVersion_();   // a feed change (check-in/move/note) also invalidates the per-user view
 }
@@ -4017,10 +4020,93 @@ function weeklyDefaultGuide_(dateKey, time, language, isSf, isPrivate) {
  * manager explicitly cleared. We therefore ALSO record each clear in a Script
  * Property keyed by shiftKeyFull_, and overlay it before defaults run. apiAssign_
  * adds the key on a clear and drops it on a real assignment. */
+// ============================================================================
+// SHARED PORTAL STATE (cross-lane) — flag-gated by Script Property PORTAL_SHARED_STATE=ON.
+// The two LIVE lanes (info = standalone, main = bound) are SEPARATE Apps Script
+// projects, so their ScriptProperties do NOT share. The portal overlays (extra
+// guides, cleared slots, check-in guide index, no-show) and the mutation version
+// stamps must be visible to BOTH lanes — otherwise a 2nd guide a manager adds on
+// one lane is invisible to a guide reading the other. When ON we keep them in a
+// hidden 'Portal_State' tab of the SHARED Control spreadsheet (col A = key, col B =
+// JSON/text value); one tab read per request serves everything (memoised in __RRX).
+// When OFF the code behaves EXACTLY as before (per-script ScriptProperties), so this
+// whole change deploys dark and flips on per-lane with a single property.
+// ============================================================================
+var PORTAL_STATE_TAB = 'Portal_State';
+function sharedStateOn_() {
+  try { return String(PropertiesService.getScriptProperties().getProperty('PORTAL_SHARED_STATE') || '').toUpperCase() === 'ON'; }
+  catch (e) { return false; }
+}
+// The whole shared tab as {key: value}, read once per request (memoised).
+function portalStateAll_() {
+  if (typeof __RRX !== 'undefined' && __RRX && __RRX.pstate) return __RRX.pstate;
+  var out = {};
+  try {
+    var sh = control_().getSheetByName(PORTAL_STATE_TAB);
+    if (sh) {
+      var n = sh.getLastRow();
+      if (n >= 1) {
+        var vals = sh.getRange(1, 1, n, 2).getValues();
+        for (var i = 0; i < vals.length; i++) {
+          var k = String(vals[i][0] || '').trim();
+          if (k) out[k] = String(vals[i][1] == null ? '' : vals[i][1]);
+        }
+      }
+    }
+  } catch (e) { out = {}; }
+  if (typeof __RRX !== 'undefined' && __RRX) __RRX.pstate = out;
+  return out;
+}
+// Ensure the hidden tab exists; return the sheet.
+function portalStateSheet_() {
+  var ss = control_();
+  var sh = ss.getSheetByName(PORTAL_STATE_TAB);
+  if (!sh) {
+    sh = ss.insertSheet(PORTAL_STATE_TAB);
+    try { sh.hideSheet(); } catch (e) {}
+  }
+  return sh;
+}
+// Read ONE shared key. OFF -> the per-script property (today's behaviour). ON but the
+// tab has no row yet -> seed it once from the old property so nothing is lost on cutover.
+function portalStateGet_(key) {
+  if (!sharedStateOn_()) {
+    try { return PropertiesService.getScriptProperties().getProperty(key) || ''; } catch (e) { return ''; }
+  }
+  var a = portalStateAll_();
+  if (Object.prototype.hasOwnProperty.call(a, key)) return a[key];
+  try {
+    var legacy = PropertiesService.getScriptProperties().getProperty(key);
+    if (legacy != null && legacy !== '') { portalStateSet_(key, legacy); return legacy; }
+  } catch (e) {}
+  return '';
+}
+// Write ONE shared key. OFF -> the per-script property. ON -> the shared tab (one row
+// per key, updated in place), keeping the __RRX memo in step.
+function portalStateSet_(key, val) {
+  val = String(val == null ? '' : val);
+  if (!sharedStateOn_()) {
+    try { PropertiesService.getScriptProperties().setProperty(key, val); } catch (e) {}
+    return;
+  }
+  try {
+    var sh = portalStateSheet_();
+    var n = sh.getLastRow();
+    var row = 0;
+    if (n >= 1) {
+      var keys = sh.getRange(1, 1, n, 1).getValues();
+      for (var i = 0; i < keys.length; i++) { if (String(keys[i][0]) === key) { row = i + 1; break; } }
+    }
+    if (!row) row = (n || 0) + 1;
+    sh.getRange(row, 1, 1, 2).setValues([[key, val]]);
+    if (typeof __RRX !== 'undefined' && __RRX && __RRX.pstate) __RRX.pstate[key] = val;
+  } catch (e) { /* best-effort; a missed write is recoverable (overlay re-picked, version re-bumped) */ }
+}
+
 function clearedSlotsSet_() {
   if (typeof __RRX !== 'undefined' && __RRX && __RRX.clearedSet) return __RRX.clearedSet;
   let o = {};
-  try { o = JSON.parse(PropertiesService.getScriptProperties().getProperty('PORTAL_CLEARED_SLOTS') || '{}') || {}; }
+  try { o = JSON.parse(portalStateGet_('PORTAL_CLEARED_SLOTS') || '{}') || {}; }
   catch (e) { o = {}; }
   if (!o || typeof o !== 'object') o = {};
   if (typeof __RRX !== 'undefined' && __RRX) __RRX.clearedSet = o;
@@ -4029,12 +4115,12 @@ function clearedSlotsSet_() {
 function setClearedSlot_(key, cleared) {
   try {
     const p = PropertiesService.getScriptProperties();
-    let o = {}; try { o = JSON.parse(p.getProperty('PORTAL_CLEARED_SLOTS') || '{}') || {}; } catch (e) { o = {}; }
+    let o = {}; try { o = JSON.parse(portalStateGet_('PORTAL_CLEARED_SLOTS') || '{}') || {}; } catch (e) { o = {}; }
     if (!o || typeof o !== 'object') o = {};
     const today = todayKey_();
     Object.keys(o).forEach(k => { if (String(k).split('|')[0] < today) delete o[k]; });   // prune past
     if (cleared) o[key] = 1; else delete o[key];
-    p.setProperty('PORTAL_CLEARED_SLOTS', JSON.stringify(o));
+    portalStateSet_('PORTAL_CLEARED_SLOTS', JSON.stringify(o));
     if (typeof __RRX !== 'undefined' && __RRX) __RRX.clearedSet = o;
   } catch (e) { /* best-effort; a missed write only means the clear may re-fill until re-cleared */ }
 }
@@ -4059,7 +4145,7 @@ function applyClearedOverlay_(schedule) {
 function secondGuidesMap_() {
   if (typeof __RRX !== 'undefined' && __RRX && __RRX.secondGuides) return __RRX.secondGuides;
   let o = {};
-  try { o = JSON.parse(PropertiesService.getScriptProperties().getProperty('PORTAL_SECOND_GUIDES') || '{}') || {}; }
+  try { o = JSON.parse(portalStateGet_('PORTAL_SECOND_GUIDES') || '{}') || {}; }
   catch (e) { o = {}; }
   if (!o || typeof o !== 'object') o = {};
   if (typeof __RRX !== 'undefined' && __RRX) __RRX.secondGuides = o;
@@ -4086,7 +4172,7 @@ function setExtraGuide_(key, slot, guide) {
   if (idx < 0 || idx > 2) return;                          // only slots 2..4
   try {
     const p = PropertiesService.getScriptProperties();
-    let o = {}; try { o = JSON.parse(p.getProperty('PORTAL_SECOND_GUIDES') || '{}') || {}; } catch (e) { o = {}; }
+    let o = {}; try { o = JSON.parse(portalStateGet_('PORTAL_SECOND_GUIDES') || '{}') || {}; } catch (e) { o = {}; }
     if (!o || typeof o !== 'object') o = {};
     const today = todayKey_();
     Object.keys(o).forEach(k => { if (String(k).split('|')[0] < today) delete o[k]; });   // prune past
@@ -4095,7 +4181,7 @@ function setExtraGuide_(key, slot, guide) {
     arr[idx] = String(guide || '').trim();
     while (arr.length && !arr[arr.length - 1]) arr.pop();   // re-trim trailing empties
     if (arr.length) o[key] = arr; else delete o[key];
-    p.setProperty('PORTAL_SECOND_GUIDES', JSON.stringify(o));
+    portalStateSet_('PORTAL_SECOND_GUIDES', JSON.stringify(o));
     if (typeof __RRX !== 'undefined' && __RRX) __RRX.secondGuides = o;
   } catch (e) { /* best-effort; a missed write only means the extra guide must be re-picked */ }
 }
@@ -4130,7 +4216,7 @@ function applySecondGuideOverlay_(schedule) {
 function checkinGuideIdxRaw_() {
   if (typeof __RRX !== 'undefined' && __RRX && __RRX.ckG2) return __RRX.ckG2;
   let o = {};
-  try { o = JSON.parse(PropertiesService.getScriptProperties().getProperty('PORTAL_CHECKIN_GUIDE2') || '{}') || {}; }
+  try { o = JSON.parse(portalStateGet_('PORTAL_CHECKIN_GUIDE2') || '{}') || {}; }
   catch (e) { o = {}; }
   if (!o || typeof o !== 'object') o = {};
   if (typeof __RRX !== 'undefined' && __RRX) __RRX.ckG2 = o;
@@ -4159,7 +4245,7 @@ function setCheckinGuideIdx_(bookingId, dateKey, idx) {
   const n = Number(idx) || 1;
   try {
     const p = PropertiesService.getScriptProperties();
-    let o = {}; try { o = JSON.parse(p.getProperty('PORTAL_CHECKIN_GUIDE2') || '{}') || {}; } catch (e) { o = {}; }
+    let o = {}; try { o = JSON.parse(portalStateGet_('PORTAL_CHECKIN_GUIDE2') || '{}') || {}; } catch (e) { o = {}; }
     if (!o || typeof o !== 'object') o = {};
     const today = todayKey_();
     // Prune past: value may be "idx|date" or a bare date — compare the date part.
@@ -4169,7 +4255,7 @@ function setCheckinGuideIdx_(bookingId, dateKey, idx) {
       if (d < today) delete o[k];
     });
     if (n >= 2 && n <= 4) o[id] = n + '|' + String(dateKey || today); else delete o[id];
-    p.setProperty('PORTAL_CHECKIN_GUIDE2', JSON.stringify(o));
+    portalStateSet_('PORTAL_CHECKIN_GUIDE2', JSON.stringify(o));
     if (typeof __RRX !== 'undefined' && __RRX) __RRX.ckG2 = o;
   } catch (e) { /* best-effort; a miss only means a reload may show the wrong 1/2/3/4 button until re-tapped (pay is correct in the ledger) */ }
 }
@@ -4184,7 +4270,7 @@ function setCheckinGuide2_(bookingId, dateKey, isG2) { setCheckinGuideIdx_(booki
 function noShowMap_() {
   if (typeof __RRX !== 'undefined' && __RRX && __RRX.noShow) return __RRX.noShow;
   let o = {};
-  try { o = JSON.parse(PropertiesService.getScriptProperties().getProperty('PORTAL_NOSHOW') || '{}') || {}; }
+  try { o = JSON.parse(portalStateGet_('PORTAL_NOSHOW') || '{}') || {}; }
   catch (e) { o = {}; }
   if (!o || typeof o !== 'object') o = {};
   if (typeof __RRX !== 'undefined' && __RRX) __RRX.noShow = o;
@@ -4193,7 +4279,7 @@ function noShowMap_() {
 function setNoShow_(key, guide) {
   try {
     const p = PropertiesService.getScriptProperties();
-    let o = {}; try { o = JSON.parse(p.getProperty('PORTAL_NOSHOW') || '{}') || {}; } catch (e) { o = {}; }
+    let o = {}; try { o = JSON.parse(portalStateGet_('PORTAL_NOSHOW') || '{}') || {}; } catch (e) { o = {}; }
     if (!o || typeof o !== 'object') o = {};
     // Keep the last HISTORY_DAYS days, not just today-forward: a no-show flagged from
     // the History view sits on a PAST date, so pruning everything before today would
@@ -4201,7 +4287,7 @@ function setNoShow_(key, guide) {
     const floor = addDaysKey_(todayKey_(), -(Number(PORTAL.HISTORY_DAYS) || 2));
     Object.keys(o).forEach(k => { if (String(k).split('|')[0] < floor) delete o[k]; });   // prune beyond the window
     if (guide) o[key] = String(guide); else delete o[key];
-    p.setProperty('PORTAL_NOSHOW', JSON.stringify(o));
+    portalStateSet_('PORTAL_NOSHOW', JSON.stringify(o));
     if (typeof __RRX !== 'undefined' && __RRX) __RRX.noShow = o;
   } catch (e) { /* best-effort; the ledger line is the pay record either way */ }
 }
@@ -4620,6 +4706,29 @@ function readOneReadModel_(id) {
 
 // action=rmset&file=on&read=on&build=1 — STAGING-ONLY (ENV-guarded): flip the READMODEL flags and
 // optionally rebuild the file, so I can turn the file read path on/off for A/B testing.
+// action=sharedstate — STAGING-ONLY (ENV-guarded). Toggle PORTAL_SHARED_STATE and, with
+// &test=1, round-trip a probe key AND a real 2nd-guide overlay through the shared store,
+// clearing the __RRX memo between write and read so we prove it persisted to the tab (not
+// just the in-request cache). No token: it only touches a dummy future date + a probe key.
+function sharedStateDiag_(p) {
+  const props = PropertiesService.getScriptProperties();
+  if (String(props.getProperty('ENV') || '') !== 'staging') return { ok: false, error: 'staging only' };
+  if (p && p.on) { const v = String(p.on).toUpperCase(); props.setProperty('PORTAL_SHARED_STATE', (v === 'ON' || v === '1' || v === 'TRUE') ? 'ON' : 'OFF'); }
+  const out = { ok: true, flag: props.getProperty('PORTAL_SHARED_STATE') || 'OFF', cacheVer: cacheVersion_(), feedVer: feedCacheVersion_() };
+  if (p && String(p.test || '') === '1') {
+    const probe = 'hello-' + Date.now();
+    __RRX = {}; portalStateSet_('PORTAL_PROBE', probe);
+    __RRX = {}; out.probeReadBack = portalStateGet_('PORTAL_PROBE'); out.probeOk = (out.probeReadBack === probe);
+    const tkey = '2099-01-01|600|English|G';
+    __RRX = {}; setExtraGuide_(tkey, 2, 'TestCoGuide');
+    __RRX = {}; const sg = JSON.parse(portalStateGet_('PORTAL_SECOND_GUIDES') || '{}'); out.secondGuideReadBack = sg[tkey] || null; out.secondGuideOk = String(sg[tkey] || '') === 'TestCoGuide' || JSON.stringify(sg[tkey] || '') === JSON.stringify(['TestCoGuide']);
+    __RRX = {}; setExtraGuide_(tkey, 2, '');   // cleanup the test overlay
+    __RRX = {}; out.tabKeys = Object.keys(portalStateAll_());
+    __RRX = {};
+  }
+  return out;
+}
+
 function rmSet_(p) {
   const props = PropertiesService.getScriptProperties();
   if (String(props.getProperty('ENV') || '') !== 'staging') return { ok: false, error: 'staging only' };
