@@ -332,6 +332,7 @@ function doGet(e) {
       case 'rmset': out = rmSet_(p); break;                            // Stage 2: toggle READMODEL flags (staging only)
       case 'sharedstate': out = sharedStateDiag_(p); break;            // cross-lane shared store: toggle flag + self-test (staging only)
       case 'seedstate': out = requireManagerToken_(p) || seedPortalStateFromProps_(); break;   // cutover: seed shared tab from THIS lane's props (run on info before flipping the flag)
+      case 'setflag': out = requireManagerToken_(p) || setSharedFlag_(p); break;                // cutover: flip PORTAL_SHARED_STATE on THIS lane (live-safe, manager-gated)
       case 'toursbench': out = toursBench_(p); break;                  // Stage 2: time apiTours_ file-path vs sheet-path (staging)
       case 'loadtimes': out = loadTimes_(p); break;                    // Stage 3: the 4-scenario load benchmark (staging)
       case 'stamptest': out = stampTest_(p); break;                    // Stage 3: new-booking stamp accept/reject test (staging)
@@ -958,9 +959,16 @@ function setGuidePassword(email, newPassword) {
 // load WITHOUT redeploying the front-end. Anyone not in the map falls back to a stable
 // hash of their name, giving an even ~50/50 default split (what staging uses for now).
 function laneForGuide_(name) {
+  // HARD SAFETY GATE: the split only exists while shared state is ON. With the flag OFF every
+  // person is lane "A" (the primary), so even if the lane-routing front-end is already live it
+  // stays single-lane — the two-lane split literally cannot activate without the shared store
+  // that makes it safe. Flipping PORTAL_SHARED_STATE ON is the one switch that turns it on.
+  if (!sharedStateOn_()) return 'A';
   const key = normName_(name || '');
   let map = null;
-  try { const raw = PropertiesService.getScriptProperties().getProperty('PORTAL_LANE_MAP'); if (raw) map = JSON.parse(raw); } catch (e) { map = null; }
+  // Read the partition from SHARED state (when PORTAL_SHARED_STATE is ON both lanes read the
+  // same map from the one Control tab — so a single setlanemap updates everyone, no hand-sync).
+  try { const raw = portalStateGet_('PORTAL_LANE_MAP'); if (raw) map = JSON.parse(raw); } catch (e) { map = null; }
   // 1) Known guide (active or inactive) → their assigned lane.
   if (map && map[key]) return (map[key] === 'B') ? 'B' : 'A';
   // 2) NEW / unmapped guide → the lane with FEWER people (the lighter lane), so a newcomer
@@ -982,13 +990,13 @@ function setLaneMap_(p) {
   const props = PropertiesService.getScriptProperties();
   const isStaging = String(props.getProperty('ENV') || '') === 'staging';
   if (!isStaging) { const gate = requireManagerToken_(p); if (gate) return gate; }   // live: managers only
-  if (p.clear) { props.deleteProperty('PORTAL_LANE_MAP'); return { ok: true, cleared: true }; }
+  if (p.clear) { portalStateSet_('PORTAL_LANE_MAP', ''); return { ok: true, cleared: true }; }
   let incoming;
   try { incoming = JSON.parse(p.map || '{}'); } catch (e) { return { ok: false, error: 'map is not valid JSON' }; }
   let cur = {};
-  try { const raw = props.getProperty('PORTAL_LANE_MAP'); if (raw) cur = JSON.parse(raw) || {}; } catch (e) { cur = {}; }
+  try { const raw = portalStateGet_('PORTAL_LANE_MAP'); if (raw) cur = JSON.parse(raw) || {}; } catch (e) { cur = {}; }
   Object.keys(incoming).forEach(function (k) { cur[normName_(k)] = (String(incoming[k]).toUpperCase() === 'B') ? 'B' : 'A'; });
-  props.setProperty('PORTAL_LANE_MAP', JSON.stringify(cur));
+  portalStateSet_('PORTAL_LANE_MAP', JSON.stringify(cur));
   let a = 0, b = 0; Object.keys(cur).forEach(function (k) { (cur[k] === 'B') ? b++ : a++; });
   return { ok: true, count: Object.keys(cur).length, laneA: a, laneB: b };
 }
@@ -4118,9 +4126,22 @@ function portalStateWriteRow_(key, val) {
 // has been serving everyone) so the shared truth starts from info's values — never the other
 // lane's stale copy, and never a lazy seed that races the 5-minute trigger. Flag-independent
 // (writes the tab directly), idempotent (overwrites the same rows), safe to re-run.
+// Cutover: flip PORTAL_SHARED_STATE on THIS lane (manager-gated, works on live — unlike the
+// staging-only sharedstate diag). Call it on info AND on main so BOTH lanes read the shared tab.
+// Returns the new flag + what this lane now reads, so the one-click can confirm each lane.
+function setSharedFlag_(p) {
+  var props = PropertiesService.getScriptProperties();
+  var on = String((p && p.on) || '').toUpperCase();
+  var yes = (on === 'ON' || on === '1' || on === 'TRUE');
+  var no = (on === 'OFF' || on === '0' || on === 'FALSE');
+  if (!yes && !no) return { ok: false, error: 'pass on=ON or on=OFF' };
+  props.setProperty('PORTAL_SHARED_STATE', yes ? 'ON' : 'OFF');
+  __RRX = {};
+  return { ok: true, flag: yes ? 'ON' : 'OFF', sharedOn: sharedStateOn_(), cacheVer: cacheVersion_(), feedVer: feedCacheVersion_() };
+}
 function seedPortalStateFromProps_() {
   var props = PropertiesService.getScriptProperties();
-  var keys = ['PORTAL_SECOND_GUIDES', 'PORTAL_CLEARED_SLOTS', 'PORTAL_CHECKIN_GUIDE2', 'PORTAL_NOSHOW', 'PORTAL_CACHE_VER', 'PORTAL_FEED_VER'];
+  var keys = ['PORTAL_SECOND_GUIDES', 'PORTAL_CLEARED_SLOTS', 'PORTAL_CHECKIN_GUIDE2', 'PORTAL_NOSHOW', 'PORTAL_CACHE_VER', 'PORTAL_FEED_VER', 'PORTAL_LANE_MAP'];
   var seeded = [];
   keys.forEach(function (k) {
     var v = props.getProperty(k);
