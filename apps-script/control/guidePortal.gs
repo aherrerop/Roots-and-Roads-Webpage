@@ -4051,6 +4051,24 @@ function weeklyDefaultGuide_(dateKey, time, language, isSf, isPrivate) {
 // JSON/text value); one tab read per request serves everything (memoised in __RRX).
 // When OFF the code behaves EXACTLY as before (per-script ScriptProperties), so this
 // whole change deploys dark and flips on per-lane with a single property.
+//
+// WRITE FUNNEL (why two lanes don't corrupt each other): the front-end sends every
+// READ to the user's own lane, but every WRITE to the primary (info). So all overlay
+// writes land on ONE lane and serialize on its single LockService lock — two lanes can
+// never interleave a read-modify-write of the same shared JSON blob. Each write also
+// bumps a shared version stamp (PORTAL_CACHE_VER / PORTAL_FEED_VER, above), so the OTHER
+// lane's next read misses its cache and re-reads the change. Reads are the heavy, frequent
+// traffic (full-schedule rebuilds, every ~30s per phone); writes are rare and cheap — so
+// splitting reads across two accounts' runtimes is the win, and funneling writes costs ~nothing.
+//
+// LANE ROUTING: laneForGuide_(name) returns "A" (info) or "B" (main) from the SHARED map
+// PORTAL_LANE_MAP, and is HARD-GATED on the flag — OFF => everyone "A", so the split cannot
+// run without the shared store that makes it safe. setlanemap tunes the partition from
+// measured load without redeploying. ROLLBACK, cleanest first:
+//   - forcelane on=ON  -> everyone "A" but flag STAYS ON, so the shared tab is still the
+//                         source of truth and NO overlay made during the split is lost.
+//   - setflag  on=OFF  -> last resort: reverts to per-script props (overlays set since the
+//                         flip are lost); use only if the shared store itself is the problem.
 // ============================================================================
 var PORTAL_STATE_TAB = 'Portal_State';
 function sharedStateOn_() {
