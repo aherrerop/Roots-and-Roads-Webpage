@@ -333,6 +333,7 @@ function doGet(e) {
       case 'sharedstate': out = sharedStateDiag_(p); break;            // cross-lane shared store: toggle flag + self-test (staging only)
       case 'seedstate': out = requireManagerToken_(p) || seedPortalStateFromProps_(); break;   // cutover: seed shared tab from THIS lane's props (run on info before flipping the flag)
       case 'setflag': out = requireManagerToken_(p) || setSharedFlag_(p); break;                // cutover: flip PORTAL_SHARED_STATE on THIS lane (live-safe, manager-gated)
+      case 'forcelane': out = setForceSingleLane_(p); break;                                     // rollback: force everyone to lane A (info), shared state stays ON (overlay-preserving); self-gated
       case 'toursbench': out = toursBench_(p); break;                  // Stage 2: time apiTours_ file-path vs sheet-path (staging)
       case 'loadtimes': out = loadTimes_(p); break;                    // Stage 3: the 4-scenario load benchmark (staging)
       case 'stamptest': out = stampTest_(p); break;                    // Stage 3: new-booking stamp accept/reject test (staging)
@@ -964,6 +965,11 @@ function laneForGuide_(name) {
   // stays single-lane — the two-lane split literally cannot activate without the shared store
   // that makes it safe. Flipping PORTAL_SHARED_STATE ON is the one switch that turns it on.
   if (!sharedStateOn_()) return 'A';
+  // OVERLAY-PRESERVING ROLLBACK: force everyone onto lane A (info) while shared state stays ON, so
+  // the shared tab remains the source of truth and no overlay set during the split is lost. Read
+  // from THIS script's own property (not the shared tab) so it works even if the tab is the thing
+  // misbehaving; set it on BOTH lanes to collapse to single-lane. (vs flag OFF, which reverts.)
+  try { if (String(PropertiesService.getScriptProperties().getProperty('PORTAL_FORCE_SINGLE_LANE') || '').toUpperCase() === 'ON') return 'A'; } catch (e) {}
   const key = normName_(name || '');
   let map = null;
   // Read the partition from SHARED state (when PORTAL_SHARED_STATE is ON both lanes read the
@@ -4139,7 +4145,29 @@ function setSharedFlag_(p) {
   __RRX = {};
   return { ok: true, flag: yes ? 'ON' : 'OFF', sharedOn: sharedStateOn_(), cacheVer: cacheVersion_(), feedVer: feedCacheVersion_() };
 }
+// Overlay-preserving rollback switch. ON => laneForGuide_ returns 'A' for everyone (single-lane
+// on info) while PORTAL_SHARED_STATE stays ON, so the shared tab stays authoritative and no overlay
+// made during the split is lost (unlike flipping the flag OFF, which reverts to the frozen pre-split
+// properties). Per-script — call it on BOTH lanes. on=OFF restores the normal split.
+function setForceSingleLane_(p) {
+  var props = PropertiesService.getScriptProperties();
+  var isStaging = String(props.getProperty('ENV') || '') === 'staging';
+  if (!isStaging) { var gate = requireManagerToken_(p); if (gate) return gate; }   // live: managers only
+  var on = String((p && p.on) || '').toUpperCase();
+  var yes = (on === 'ON' || on === '1' || on === 'TRUE');
+  var no = (on === 'OFF' || on === '0' || on === 'FALSE');
+  if (!yes && !no) return { ok: false, error: 'pass on=ON or on=OFF' };
+  props.setProperty('PORTAL_FORCE_SINGLE_LANE', yes ? 'ON' : '');
+  __RRX = {};
+  return { ok: true, forceSingleLane: yes, note: yes ? 'Everyone on lane A (info); shared state still ON; overlays preserved.' : 'Normal split restored.' };
+}
 function seedPortalStateFromProps_() {
+  // ONE-TIME ONLY. Once the flag is ON the SHARED TAB is the source of truth and this script's
+  // own properties are a FROZEN pre-cutover snapshot — re-seeding would overwrite live overlays
+  // with that stale copy. So refuse once shared state is ON; the seed is a pre-flip tool only.
+  if (sharedStateOn_()) {
+    return { ok: false, error: 'Shared state is already ON — the shared tab is authoritative now. Seed is a one-time PRE-cutover tool; refusing to overwrite live overlays with frozen properties.' };
+  }
   var props = PropertiesService.getScriptProperties();
   var keys = ['PORTAL_SECOND_GUIDES', 'PORTAL_CLEARED_SLOTS', 'PORTAL_CHECKIN_GUIDE2', 'PORTAL_NOSHOW', 'PORTAL_CACHE_VER', 'PORTAL_FEED_VER', 'PORTAL_LANE_MAP'];
   var seeded = [];
@@ -4162,7 +4190,6 @@ function clearedSlotsSet_() {
 }
 function setClearedSlot_(key, cleared) {
   try {
-    const p = PropertiesService.getScriptProperties();
     let o = {}; try { o = JSON.parse(portalStateGet_('PORTAL_CLEARED_SLOTS') || '{}') || {}; } catch (e) { o = {}; }
     if (!o || typeof o !== 'object') o = {};
     const today = todayKey_();
@@ -4219,7 +4246,6 @@ function setExtraGuide_(key, slot, guide) {
   const idx = (Number(slot) || 2) - 2;
   if (idx < 0 || idx > 2) return;                          // only slots 2..4
   try {
-    const p = PropertiesService.getScriptProperties();
     let o = {}; try { o = JSON.parse(portalStateGet_('PORTAL_SECOND_GUIDES') || '{}') || {}; } catch (e) { o = {}; }
     if (!o || typeof o !== 'object') o = {};
     const today = todayKey_();
@@ -4326,7 +4352,6 @@ function noShowMap_() {
 }
 function setNoShow_(key, guide) {
   try {
-    const p = PropertiesService.getScriptProperties();
     let o = {}; try { o = JSON.parse(portalStateGet_('PORTAL_NOSHOW') || '{}') || {}; } catch (e) { o = {}; }
     if (!o || typeof o !== 'object') o = {};
     // Keep the last HISTORY_DAYS days, not just today-forward: a no-show flagged from
