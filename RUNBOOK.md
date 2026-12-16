@@ -71,11 +71,68 @@ One-time installers (run once from the **Control** Apps Script editor): `install
 2. `node test/run-tests.js` must be green (deploy scripts run it first). The reference check
    also fails on any undefined call / duplicate function.
 3. Deploy: `npm run deploy:control` or `npm run deploy:booking` (code) and `git push`
-   (publishes the portal page via GitHub Pages).
+   (publishes the portal page via GitHub Pages). **Portal `.gs` changes must go to BOTH lanes —
+   see §5.** `npm run deploy:control` updates the MAIN lane only; the INFO lane is a separate push.
 4. **Verify live** when the change is observable (open the portal, confirm the feature). Node
    tests do not catch client-JS runtime errors.
 5. When the owner confirms it works: `npm run bless` (moves the `known-good` tag). If a change
    breaks, fall back to `known-good`.
+
+---
+
+## 5. The two-lane portal split (live since 2026-12-16)
+
+**What it is:** the guide portal runs on TWO Apps Script deployments ("lanes"), same code, same
+Control sheet. Each guide is sent to one lane for READS (halves the heavy polling load); every
+WRITE goes to the INFO lane (one write path = no cross-lane corruption). The shared overlays
+(2nd guides, cleared slots, no-shows, check-in guide) and the cache version stamps live in the
+hidden **`Portal_State`** tab of Control, switched on by Script Property `PORTAL_SHARED_STATE=ON`
+on **both** lanes. OFF = behaves exactly like the old single-lane portal.
+
+| Lane | Role | /exec URL ends in | scriptId / deployment id |
+|---|---|---|---|
+| INFO | lane A, primary (all writes) | `…zG6hN/exec` | script `11FQLGDQ…`, deploy `AKfycbx_4se8…` |
+| MAIN | lane B, backup | `…oHAa7iEf/exec` | script `11Vdylyqqs…`, deploy `AKfycbxzl4w3…` (= `npm run deploy:control`) |
+
+**Diagnose (open the lane URL with `?action=…`, or curl):** `health` (ok/controlOk/ledgerOk),
+`lanecheck&name=X` (must return the **same** lane on BOTH URLs — a mismatch = the lanes disagree),
+`reqstats` (per-person poll/write tally, per lane), `timings` (latency + loadLevel).
+
+**Deploy a portal `.gs` change to BOTH lanes** (they must run identical code):
+- MAIN: `npm run deploy:control`.
+- INFO: in `apps-script/control`, temporarily point `.clasp.json` `scriptId` to `11FQLGDQ…`,
+  `clasp push -f`, `clasp deploy -i AKfycbx_4se8…`, then restore `.clasp.json`. (clasp is authed
+  as rootsandroadstours and HAS edit access to both scripts.)
+
+### Break-glass: roll the split back
+
+**First choice — overlay-preserving (keeps everything the managers did today).** Forces everyone
+onto one lane while shared state stays ON. Run in PowerShell (asks for a manager login):
+```powershell
+$INFO="https://script.google.com/macros/s/AKfycbx_4se8V6uS9xhv43rqNdBAhe4MrMecjAdAFTtUwqPLTgVzqCsOUUJh3BdYcTwzG6hN/exec"
+$MAIN="https://script.google.com/macros/s/AKfycbxzl4w3VSVj4Tln9H3hcjuNZ_Z7J8zu7iI5ZPq9P4Ag6rZ19-XYgx_qWjFLohAa7iEf/exec"
+$e=Read-Host "Manager email"; $s=Read-Host "Password" -AsSecureString
+$pw=[Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s))
+$t=(Invoke-RestMethod -Method Post -Uri $INFO -Body @{action='login';email=$e;password=$pw}).token
+Invoke-RestMethod -Method Post -Uri $INFO -Body @{action='forcelane';on='ON';token=$t}
+Invoke-RestMethod -Method Post -Uri $MAIN -Body @{action='forcelane';on='ON';token=$t}
+```
+Everyone is now on INFO (verify: `lanecheck` returns A for all). **Restore the split:** rerun the
+last two lines with `on='OFF'`.
+
+**Last resort — only if the shared `Portal_State` tab itself is the problem.** `setflag on=OFF`
+on both lanes (same pattern) returns each lane to its own private storage, BUT any overlay set
+since go-live is lost (it reverts to the pre-split snapshot). Prefer `forcelane` above.
+
+### Turn the split ON from scratch (if it were ever fully OFF)
+On INFO with the flag OFF: `seedstate` (copies overlays into `Portal_State`) → `setflag on=ON`
+on MAIN, then INFO → `setlanemap` to set the partition. `seedstate` refuses once the flag is ON
+(the tab is authoritative then). Order matters: seed first, MAIN flag before INFO flag.
+
+---
+
+> **Keep this current:** when a structural change ships (like this split), update this runbook in
+> the same task — the break-glass steps are only useful if they match what's deployed.
 
 See the memory playbooks for the deeper methodology:
 `closed-loop-system-design`, `fail-safe-patterns`, `load-cache-and-data-access`,
