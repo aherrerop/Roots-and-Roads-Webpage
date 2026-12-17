@@ -372,6 +372,49 @@ a { color: inherit; }
 .contact-row .k { font-family: var(--font-display); font-weight: 600; color: var(--navy); min-width: 120px; }
 .contact-row a { color: var(--navy); }
 
+/* Two-column contact: info + form */
+.contact-grid { display: grid; grid-template-columns: .9fr 1.1fr; gap: 48px; align-items: start; }
+.contact-info .ci-lead { color: var(--text); margin: 0 0 24px; }
+.contact-info .ci-row { margin-bottom: 16px; }
+.contact-info .ci-label {
+  font-family: var(--font-display); font-weight: 600;
+  letter-spacing: .04em; text-transform: uppercase;
+  font-size: .72rem; color: var(--muted); margin-bottom: 3px;
+}
+.contact-info .ci-val { color: var(--navy); font-weight: 600; }
+.contact-info .ci-val a { color: var(--navy); }
+.contact-socials { display: flex; gap: 14px; margin-top: 4px; }
+.contact-socials img { width: 24px; height: 24px; }
+.contact-socials a:hover { opacity: .7; }
+
+.contact-form {
+  background: var(--white); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 26px;
+  box-shadow: 0 12px 30px rgba(14,58,91,.08);
+}
+.cf-grid { display: grid; gap: 16px; }
+.cf-two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.cf-field { display: flex; flex-direction: column; gap: 6px; }
+.cf-field label { font-family: var(--font-display); font-weight: 600; font-size: .82rem; color: var(--navy); }
+.cf-field input, .cf-field textarea {
+  font: inherit; padding: 11px 14px; border: 1.5px solid var(--line);
+  border-radius: 10px; background: var(--cream); color: var(--text);
+}
+.cf-field input:focus, .cf-field textarea:focus { outline: none; border-color: var(--navy); }
+.cf-field textarea { min-height: 120px; resize: vertical; }
+.cf-check { display: flex; align-items: flex-start; gap: 10px; font-size: .86rem; color: var(--text); }
+.cf-check input { margin-top: 3px; }
+.cf-check a { color: var(--navy); }
+.contact-form .btn { justify-self: start; }
+.form-status { font-size: .9rem; margin: 4px 0 0; }
+.form-status.ok { color: #1f8a53; }
+.form-status.err { color: #c0392b; }
+
+@media (max-width: 820px) {
+  .contact-grid { grid-template-columns: 1fr; gap: 30px; }
+  .cf-two { grid-template-columns: 1fr; }
+}
+
 /* ============================================================
    Responsive
    ============================================================ */
@@ -387,3 +430,89 @@ a { color: inherit; }
   .highlights, .gtk { grid-template-columns: 1fr; }
   .section { padding: 40px 0; }
 }
+
+/* ============================================================
+   GYG-STYLE BOOKING WIDGET  (visual placeholder — no payment yet)
+   Mirrors GetYourGuide's booking flow: price per person,
+   participant steppers, calendar, time slots, "Check availability"
+   then a bookable option row — styled in the R&R palette.
+   ============================================================ */
+.book {
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 20px;
+  position: sticky; top: 92px;
+  box-shadow: 0 16px 38px rgba(14,58,91,.14);
+}
+.book-price { color: var(--navy); margin: 0 0 4px; }
+.book-price b { font-family: var(--font-display); font-weight: 700; font-size: 1.9rem; }
+.book-price .per { color: var(--muted); font-size: .95rem; }
+.book-cancel { color: #1f8a53; font-size: .82rem; font-weight: 600; margin: 0 0 16px; }
+
+.book-label {
+  font-family: var(--font-display); font-weight: 600;
+  letter-spacing: .04em; text-transform: uppercase;
+  font-size: .72rem; color: var(--muted);
+  margin: 16px 0 8px;
+}
+
+/* Participant steppers */
+.stepper { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; }
+.stepper .who { color: var(--navy); font-weight: 600; }
+.stepper .who small { display: block; color: var(--muted); font-weight: 400; font-size: .8rem; }
+.stepper-ctrl { display: flex; align-items: center; gap: 14px; }
+.stepper-ctrl button {
+  width: 34px; height: 34px; border-radius: 50%;
+  border: 1.5px solid var(--navy); background: var(--white);
+  color: var(--navy); font-size: 1.3rem; line-height: 1; cursor: pointer;
+  display: grid; place-items: center;
+}
+.stepper-ctrl button:disabled { opacity: .3; cursor: not-allowed; }
+.stepper-ctrl .count { min-width: 20px; text-align: center; font-weight: 600; color: var(--navy); }
+
+/* Calendar */
+.cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.cal-head button { background: none; border: 0; cursor: pointer; color: var(--navy); font-size: 1.2rem; padding: 4px 10px; border-radius: 8px; }
+.cal-head button:hover { background: var(--cream); }
+.cal-head .mon { font-family: var(--font-display); font-weight: 600; color: var(--navy); }
+.cal-grid { width: 100%; border-collapse: collapse; text-align: center; }
+.cal-grid th { color: var(--muted); font-weight: 600; font-size: .72rem; padding: 4px 0; }
+.cal-grid td { padding: 2px; }
+.cal-grid td button {
+  width: 100%; aspect-ratio: 1; border: 0; background: none; border-radius: 9px;
+  color: var(--navy); font-size: .9rem; cursor: pointer;
+}
+.cal-grid td button:hover:not(:disabled) { background: var(--tan); }
+.cal-grid td button:disabled { color: #c9cdd2; cursor: default; }
+.cal-grid td button.sel { background: var(--navy); color: #fff; font-weight: 600; }
+
+/* Time slots */
+.slots { display: flex; flex-wrap: wrap; gap: 10px; }
+.slot {
+  border: 1.5px solid var(--line); background: var(--white);
+  border-radius: 999px; padding: 9px 16px; cursor: pointer;
+  color: var(--navy); font-weight: 600; font-size: .9rem;
+}
+.slot small { display: block; color: var(--muted); font-weight: 400; font-size: .72rem; }
+.slot.sel { border-color: var(--navy); background: var(--navy); color: #fff; }
+.slot.sel small { color: rgba(255,255,255,.75); }
+
+/* Total + CTA */
+.book-total { display: flex; align-items: baseline; justify-content: space-between; margin: 18px 0 12px; }
+.book-total .t-lab { color: var(--muted); }
+.book-total .t-val { font-family: var(--font-display); font-weight: 700; font-size: 1.5rem; color: var(--navy); }
+.book .btn { width: 100%; text-align: center; }
+.book-badges { list-style: none; margin: 14px 0 0; padding: 0; }
+.book-badges li { color: var(--text); font-size: .84rem; padding: 3px 0; }
+.book-badges li::before { content: "✓ "; color: #1f8a53; font-weight: 700; }
+
+/* Revealed bookable option */
+.book-option {
+  margin-top: 14px; border: 1.5px solid var(--navy); border-radius: var(--radius-sm);
+  padding: 14px; background: var(--cream);
+}
+.book-option .o-title { font-weight: 700; color: var(--navy); }
+.book-option .o-meta { color: var(--muted); font-size: .86rem; margin: 2px 0 12px; }
+.book-hint { color: var(--muted); font-size: .8rem; text-align: center; margin: 10px 0 0; }
+

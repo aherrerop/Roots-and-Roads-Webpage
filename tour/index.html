@@ -48,31 +48,69 @@
           </div>
         </div>
 
-        <!-- Booking card (visual placeholder — online prepayment wired later) -->
-        <aside class="booking-card" aria-label="Reserve your spot">
-          <h3>Reserve your spot<br>from 25€</h3>
-          <div class="booking-field"><span class="label">👤 Adult</span><span class="val">×1</span></div>
-          <div class="booking-field">
-            <span>🗣</span>
-            <select aria-label="Tour language">
-              <option>English</option><option>Español</option><option>Français</option>
-              <option>Deutsch</option><option>Italiano</option>
-            </select>
+        <!-- GetYourGuide-style booking widget (visual placeholder — Stripe checkout wired in Goal 2) -->
+        <aside class="book" aria-label="Reserve your spot">
+          <p class="book-price"><b>25€</b> <span class="per">per person</span></p>
+          <p class="book-cancel">Free cancellation up to 24h before</p>
+
+          <div class="book-label">Participants</div>
+          <div class="stepper">
+            <div class="who">Adult<small>Age 13+ · 25€</small></div>
+            <div class="stepper-ctrl">
+              <button type="button" data-step="adult" data-dir="-1" aria-label="One fewer adult">−</button>
+              <span class="count" id="ct-adult">1</span>
+              <button type="button" data-step="adult" data-dir="1" aria-label="One more adult">+</button>
+            </div>
           </div>
-          <div class="booking-cal">
-            <table>
-              <thead><tr><th>M</th><th>T</th><th>W</th><th>T</th><th>F</th><th>S</th><th>S</th></tr></thead>
-              <tbody>
-                <tr><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td><td>6</td><td>7</td></tr>
-                <tr><td>8</td><td>9</td><td>10</td><td>11</td><td>12</td><td>13</td><td>14</td></tr>
-                <tr><td>15</td><td>16</td><td>17</td><td>18</td><td>19</td><td>20</td><td>21</td></tr>
-                <tr><td>22</td><td>23</td><td>24</td><td>25</td><td>26</td><td>27</td><td>28</td></tr>
-                <tr><td>29</td><td>30</td><td>31</td><td></td><td></td><td></td><td></td></tr>
-              </tbody>
+          <div class="stepper">
+            <div class="who">Child<small>Age 6–12 · 13€</small></div>
+            <div class="stepper-ctrl">
+              <button type="button" data-step="child" data-dir="-1" aria-label="One fewer child" disabled>−</button>
+              <span class="count" id="ct-child">0</span>
+              <button type="button" data-step="child" data-dir="1" aria-label="One more child">+</button>
+            </div>
+          </div>
+
+          <div class="book-label">Select a date</div>
+          <div class="book-cal">
+            <div class="cal-head">
+              <button type="button" id="cal-prev" aria-label="Previous month">‹</button>
+              <span class="mon" id="cal-mon"></span>
+              <button type="button" id="cal-next" aria-label="Next month">›</button>
+            </div>
+            <table class="cal-grid">
+              <thead><tr><th>Mo</th><th>Tu</th><th>We</th><th>Th</th><th>Fr</th><th>Sa</th><th>Su</th></tr></thead>
+              <tbody id="cal-body"></tbody>
             </table>
           </div>
-          <a class="btn btn-primary" href="/contact/">Reserve</a>
-          <p class="booking-note">Secure online prepayment is coming soon. For now, message us to book your date.</p>
+
+          <div id="slot-wrap" hidden>
+            <div class="book-label">Select a time</div>
+            <div class="slots">
+              <button type="button" class="slot" data-time="10:30">10:30<small>Morning</small></button>
+              <button type="button" class="slot" data-time="15:30">15:30<small>Afternoon</small></button>
+            </div>
+          </div>
+
+          <div class="book-total">
+            <span class="t-lab"><span id="tot-count">1</span> traveler</span>
+            <span class="t-val" id="tot-val">25€</span>
+          </div>
+          <button type="button" class="btn btn-primary" id="bk-check">Check availability</button>
+          <p class="book-hint" id="bk-hint">Select a date and time to continue</p>
+
+          <div class="book-option" id="bk-option" hidden>
+            <div class="o-title">Barcelona 3-in-1 Tour</div>
+            <div class="o-meta" id="o-meta"></div>
+            <a class="btn btn-primary" href="/contact/" id="bk-booknow">Book now</a>
+            <p class="book-hint">Secure online payment is coming soon — Book now reaches us to confirm your spot.</p>
+          </div>
+
+          <ul class="book-badges">
+            <li>Reserve now, pay later</li>
+            <li>Small group · live local guide</li>
+            <li>Instant confirmation</li>
+          </ul>
         </aside>
       </div>
 
@@ -161,6 +199,98 @@
     </div>
   </footer>
 
+  <!-- Booking widget behaviour (front-end only; no payment taken) -->
+  <script>
+    (function () {
+      var PRICE = { adult: 25, child: 13 };
+      var state = { adult: 1, child: 0, date: null, time: null };
+      var view = new Date(); view.setDate(1);
+      var MON = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+      var euro = function (n) { return n + "€"; };
+
+      // Live total + stepper limits
+      function updateTotal() {
+        var count = state.adult + state.child;
+        var val = state.adult * PRICE.adult + state.child * PRICE.child;
+        document.getElementById("ct-adult").textContent = state.adult;
+        document.getElementById("ct-child").textContent = state.child;
+        document.getElementById("tot-val").textContent = euro(val);
+        document.querySelector('.book-total .t-lab').innerHTML =
+          '<span id="tot-count">' + count + '</span> ' + (count === 1 ? "traveler" : "travelers");
+        document.querySelector('[data-step="adult"][data-dir="-1"]').disabled = state.adult <= 1;
+        document.querySelector('[data-step="child"][data-dir="-1"]').disabled = state.child <= 0;
+      }
+      document.querySelectorAll('.stepper-ctrl button').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var k = b.dataset.step, d = parseInt(b.dataset.dir, 10);
+          state[k] = Math.max(k === 'adult' ? 1 : 0, state[k] + d);
+          updateTotal();
+        });
+      });
+
+      // Month calendar with past dates disabled
+      function renderCal() {
+        var y = view.getFullYear(), m = view.getMonth();
+        document.getElementById("cal-mon").textContent = MON[m] + " " + y;
+        var startDow = (new Date(y, m, 1).getDay() + 6) % 7;   // Monday-first
+        var days = new Date(y, m + 1, 0).getDate();
+        var today = new Date(); today.setHours(0, 0, 0, 0);
+        var body = document.getElementById("cal-body"); body.innerHTML = "";
+        var row = document.createElement("tr"), cell = 0, i;
+        for (i = 0; i < startDow; i++) { row.appendChild(document.createElement("td")); cell++; }
+        for (var d = 1; d <= days; d++) {
+          var td = document.createElement("td");
+          var btn = document.createElement("button"); btn.type = "button"; btn.textContent = d;
+          var dt = new Date(y, m, d);
+          if (dt < today) { btn.disabled = true; }
+          else { (function (dt) { btn.addEventListener("click", function () { selectDate(dt); }); })(dt); }
+          if (state.date && dt.getTime() === state.date.getTime()) btn.classList.add("sel");
+          td.appendChild(btn); row.appendChild(td); cell++;
+          if (cell % 7 === 0) { body.appendChild(row); row = document.createElement("tr"); }
+        }
+        if (cell % 7 !== 0) body.appendChild(row);
+        var now = new Date();
+        document.getElementById("cal-prev").disabled = (y === now.getFullYear() && m <= now.getMonth());
+      }
+      function selectDate(dt) {
+        state.date = dt; state.time = null;
+        renderCal();
+        document.getElementById("slot-wrap").hidden = false;
+        document.querySelectorAll(".slot").forEach(function (s) { s.classList.remove("sel"); });
+        document.getElementById("bk-option").hidden = true;
+      }
+      document.getElementById("cal-prev").addEventListener("click", function () { view.setMonth(view.getMonth() - 1); renderCal(); });
+      document.getElementById("cal-next").addEventListener("click", function () { view.setMonth(view.getMonth() + 1); renderCal(); });
+
+      // Time slots
+      document.querySelectorAll(".slot").forEach(function (s) {
+        s.addEventListener("click", function () {
+          document.querySelectorAll(".slot").forEach(function (x) { x.classList.remove("sel"); });
+          s.classList.add("sel"); state.time = s.dataset.time;
+          document.getElementById("bk-option").hidden = true;
+        });
+      });
+
+      // Check availability -> reveal the bookable option
+      document.getElementById("bk-check").addEventListener("click", function () {
+        var hint = document.getElementById("bk-hint");
+        if (!state.date) { hint.textContent = "Please select a date."; return; }
+        if (!state.time) { hint.textContent = "Please select a time."; return; }
+        var count = state.adult + state.child;
+        var val = state.adult * PRICE.adult + state.child * PRICE.child;
+        var ds = state.date.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+        document.getElementById("o-meta").textContent =
+          ds + " · " + state.time + " · " + count + " " + (count === 1 ? "traveler" : "travelers") + " · " + euro(val);
+        document.getElementById("bk-option").hidden = false;
+        hint.textContent = "";
+        document.getElementById("bk-option").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
+
+      updateTotal(); renderCal();
+    })();
+  </script>
+
+  <!-- Mobile nav toggle -->
   <script>
     (function () {
       var t = document.querySelector('.nav-toggle'), m = document.getElementById('navmenu');

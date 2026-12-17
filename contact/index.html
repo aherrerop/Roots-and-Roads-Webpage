@@ -33,17 +33,44 @@
   </header>
 
   <main class="section">
-    <div class="container contact-wrap">
+    <div class="container">
       <h1 class="serif-head">Get in contact with us</h1>
-      <p class="lead">Questions about the tour, a private group or a proposal on our terrace? Write to us and a local from our team will get back to you.</p>
 
-      <div class="contact-list">
-        <div class="contact-row"><span class="k">Email</span><a href="mailto:info@rootsandroadsbcn.com">info@rootsandroadsbcn.com</a></div>
-        <div class="contact-row"><span class="k">WhatsApp</span><a href="https://wa.me/34934520142">+34 934 52 01 42</a></div>
-        <div class="contact-row"><span class="k">Meeting point</span><span>Av. de Gaudí, in front of Sagrada Família</span></div>
-        <div class="contact-row"><span class="k">Follow us</span>
-          <span><a href="https://www.instagram.com/rootsandroadsbcn/">Instagram</a> · <a href="https://www.tiktok.com/@rootsandroadsbcn">TikTok</a> · <a href="https://www.facebook.com/rootsandroadsbcn">Facebook</a> · <a href="https://www.meetup.com/">Meetup</a></span>
+      <div class="contact-grid">
+        <!-- Left: contact info -->
+        <div class="contact-info">
+          <p class="ci-lead">Questions about the tour, a private group, or a partnership (hotels, agencies, schools)? Write to us and a local from our team will get back to you.</p>
+          <div class="ci-row"><div class="ci-label">Email</div><div class="ci-val"><a href="mailto:info@rootsandroadsbcn.com">info@rootsandroadsbcn.com</a></div></div>
+          <div class="ci-row"><div class="ci-label">WhatsApp</div><div class="ci-val"><a href="https://wa.me/34934520142">+34 934 52 01 42</a></div></div>
+          <div class="ci-row"><div class="ci-label">Meeting point</div><div class="ci-val">Av. de Gaudí, in front of Sagrada Família</div></div>
+          <div class="ci-row">
+            <div class="ci-label">Find us</div>
+            <div class="contact-socials">
+              <a href="https://www.instagram.com/rootsandroadsbcn/" aria-label="Instagram"><img src="../images/instagramIcon_v1.svg" alt=""></a>
+              <a href="https://www.tiktok.com/@rootsandroadsbcn" aria-label="TikTok"><img src="../images/tiktokIcon_v1.svg" alt=""></a>
+              <a href="https://www.facebook.com/rootsandroadsbcn" aria-label="Facebook"><img src="../images/facebookIcon_v1.svg" alt=""></a>
+              <a href="https://www.meetup.com/" aria-label="Meetup"><img src="../images/meetupIcon_v1.svg" alt=""></a>
+            </div>
+          </div>
         </div>
+
+        <!-- Right: enquiry form (opens the visitor's email app; backend wired in Goal 2) -->
+        <form class="contact-form" id="contact-form">
+          <div class="cf-grid">
+            <div class="cf-two">
+              <div class="cf-field"><label>Name *</label><input type="text" name="name" required placeholder="Your name"></div>
+              <div class="cf-field"><label>Phone</label><input type="tel" name="phone" placeholder="Optional"></div>
+            </div>
+            <div class="cf-two">
+              <div class="cf-field"><label>Email *</label><input type="email" name="email" required placeholder="you@email.com"></div>
+              <div class="cf-field"><label>Company</label><input type="text" name="company" placeholder="Hotel / agency (optional)"></div>
+            </div>
+            <div class="cf-field"><label>Message *</label><textarea name="message" required placeholder="Tell us your dates, group size, or question…"></textarea></div>
+            <label class="cf-check"><input type="checkbox" required><span>I agree to be contacted about my enquiry. *</span></label>
+            <div><button type="submit" class="btn btn-primary">Send message →</button></div>
+            <p class="form-status" id="form-status" role="status" hidden></p>
+          </div>
+        </form>
       </div>
     </div>
   </main>
@@ -68,6 +95,27 @@
     </div>
   </footer>
 
+  <!-- Enquiry form: compose an email with the visitor's details (no backend yet) -->
+  <script>
+    (function () {
+      var form = document.getElementById('contact-form'), status = document.getElementById('form-status');
+      if (!form) return;
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var d = Object.fromEntries(new FormData(form).entries());
+        var subject = "Tour enquiry — " + (d.name || "");
+        var body = "Name: " + (d.name || "") + "\nEmail: " + (d.email || "") +
+                   "\nPhone: " + (d.phone || "") + "\nCompany: " + (d.company || "") +
+                   "\n\n" + (d.message || "");
+        window.location.href = "mailto:info@rootsandroadsbcn.com?subject=" +
+          encodeURIComponent(subject) + "&body=" + encodeURIComponent(body);
+        status.hidden = false; status.className = "form-status ok";
+        status.textContent = "Opening your email app… if nothing happens, write to info@rootsandroadsbcn.com.";
+      });
+    })();
+  </script>
+
+  <!-- Mobile nav toggle -->
   <script>
     (function () {
       var t = document.querySelector('.nav-toggle'), m = document.getElementById('navmenu');
