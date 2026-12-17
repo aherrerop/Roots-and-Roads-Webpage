@@ -13,18 +13,18 @@
   // FormSubmit AJAX endpoint — delivers to the Roots & Roads inbox.
   // NOTE: the address must be confirmed once (FormSubmit emails a link
   // on the first submission) before messages start arriving.
-  var CONTACT_ENDPOINT = "https://formsubmit.co/ajax/rootsandroadstours@gmail.com";
+  var CONTACT_ENDPOINT = "https://formsubmit.co/ajax/info@rootsandroadsbcn.com";
 
   var statusEl = document.getElementById("contact-status");
   var btn = form.querySelector(".btn");
 
   var LANG = (document.documentElement.lang || "en").slice(0, 2).toLowerCase();
   var MSG = {
-    en: { sending: "Sending…", ok: "Thank you! Your message has been sent — we'll be in touch soon.", err: "Something went wrong. Please email us directly at rootsandroadstours@gmail.com.", send: "Send" },
-    es: { sending: "Enviando…", ok: "¡Gracias! Tu mensaje se ha enviado — te responderemos pronto.", err: "Algo ha salido mal. Escríbenos directamente a rootsandroadstours@gmail.com.", send: "Enviar" },
-    fr: { sending: "Envoi…", ok: "Merci ! Votre message a été envoyé — nous vous répondrons bientôt.", err: "Une erreur s'est produite. Écrivez-nous directement à rootsandroadstours@gmail.com.", send: "Envoyer" },
-    de: { sending: "Senden…", ok: "Vielen Dank! Ihre Nachricht wurde gesendet — wir melden uns bald.", err: "Etwas ist schiefgelaufen. Schreiben Sie uns direkt an rootsandroadstours@gmail.com.", send: "Senden" },
-    it: { sending: "Invio…", ok: "Grazie! Il tuo messaggio è stato inviato — ti risponderemo presto.", err: "Qualcosa è andato storto. Scrivici direttamente a rootsandroadstours@gmail.com.", send: "Invia" }
+    en: { sending: "Sending…", ok: "Thank you! Your message has been sent — we'll be in touch soon.", err: "Something went wrong. Please email us directly at info@rootsandroadsbcn.com.", send: "Send message" },
+    es: { sending: "Enviando…", ok: "¡Gracias! Tu mensaje se ha enviado — te responderemos pronto.", err: "Algo ha salido mal. Escríbenos directamente a info@rootsandroadsbcn.com.", send: "Enviar" },
+    fr: { sending: "Envoi…", ok: "Merci ! Votre message a été envoyé — nous vous répondrons bientôt.", err: "Une erreur s'est produite. Écrivez-nous directement à info@rootsandroadsbcn.com.", send: "Envoyer" },
+    de: { sending: "Senden…", ok: "Vielen Dank! Ihre Nachricht wurde gesendet — wir melden uns bald.", err: "Etwas ist schiefgelaufen. Schreiben Sie uns direkt an info@rootsandroadsbcn.com.", send: "Senden" },
+    it: { sending: "Invio…", ok: "Grazie! Il tuo messaggio è stato inviato — ti risponderemo presto.", err: "Qualcosa è andato storto. Scrivici direttamente a info@rootsandroadsbcn.com.", send: "Invia" }
   }[LANG] || null;
   var t = MSG || { sending: "Sending…", ok: "Thank you! Your message has been sent.", err: "Something went wrong. Please email us directly.", send: "Send" };
 
