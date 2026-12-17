@@ -323,14 +323,14 @@ a { color: inherit; }
 .cal-head button:hover:not(:disabled) { background: var(--cream-2); }
 .cal-head button:disabled { opacity: .3; cursor: not-allowed; }
 .cal-head .mon { font-family: var(--font-display); font-weight: 600; color: var(--navy); font-size: .95rem; }
-.cal-grid { width: 100%; border-collapse: collapse; text-align: center; table-layout: fixed; }
-.cal-grid th { color: var(--muted); font-weight: 600; font-size: .64rem; padding: 4px 0; }
-.cal-grid td { padding: 1px; }
-.cal-grid td button { width: 100%; aspect-ratio: 1; border: 1px solid transparent; border-radius: 9px; background: none; color: var(--navy); font-size: .86rem; cursor: pointer; transition: background .15s var(--ease); }
-.cal-grid td button.is-open:hover { background: var(--tan); }
-.cal-grid td button.is-closed, .cal-grid td button.is-past { color: #c7ccd1; cursor: not-allowed; }
-.cal-grid td button.is-blank { cursor: default; }
-.cal-grid td button.sel { background: var(--navy); color: #fff; font-weight: 600; }
+.cal-weekdays { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; margin-bottom: 2px; }
+.cal-weekdays span { color: var(--muted); font-weight: 600; font-size: .62rem; padding: 4px 0; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.cal-grid button { aspect-ratio: 1; border: 1px solid transparent; border-radius: 9px; background: none; color: var(--navy); font-size: .86rem; cursor: pointer; transition: background .15s var(--ease); display: grid; place-items: center; }
+.cal-grid button.is-open:hover { background: var(--tan); }
+.cal-grid button.is-closed, .cal-grid button.is-past { color: #c7ccd1; cursor: not-allowed; }
+.cal-grid button.is-blank { cursor: default; visibility: hidden; }
+.cal-grid button.sel { background: var(--navy); color: #fff; font-weight: 600; }
 .cal-loading { text-align: center; color: var(--muted); font-size: .82rem; padding: 8px 0 2px; }
 
 .slots-label { font-family: var(--font-display); font-weight: 600; letter-spacing: .12em; text-transform: uppercase; font-size: .64rem; color: var(--muted); margin: 16px 0 8px; }
