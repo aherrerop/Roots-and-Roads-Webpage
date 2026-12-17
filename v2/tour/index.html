@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Barcelona 3-in-1 Tour: Sagrada Família, Gaudí &amp; Old Town — Roots &amp; Roads</title>
+  <title>Barcelona 3-in-1 Walking Tour: Sagrada Família, Gaudí &amp; Gothic Quarter — Roots &amp; Roads</title>
   <meta name="description" content="One small-group walking tour of Barcelona's three essentials: Sagrada Família, Gaudí's modernisme and the Gothic Quarter, with a local guide. From €25." />
   <link rel="canonical" href="https://rootsandroadsbcn.com/v2/tour/" />
   <link rel="icon" href="/images/Logo_v2.svg" />
@@ -14,7 +14,7 @@
 </head>
 <body>
 
-  <!-- Sticky navy top bar (visible from the top on this page) -->
+  <!-- Sticky navy top bar (banner) -->
   <header class="topbar topbar--static">
     <div class="container nav">
       <ul class="nav-links">
@@ -35,13 +35,13 @@
 
   <main class="section">
     <div class="container">
-      <h1 class="tour-title">Barcelona 3-in-1: Sagrada Família, Gaudí &amp; Old Town</h1>
-      <p class="tour-intro">A complete Barcelona highlights walking tour — the Sagrada Família, Gaudí's modernisme and the Gothic Quarter — with a local guide, in a small group.</p>
+      <!-- 1. Main title (two lines) -->
+      <h1 class="tour-title">Barcelona 3-in-1 Walking Tour:<br />Sagrada Família, Gaudí &amp; Gothic Quarter</h1>
 
       <div class="tour-grid">
-        <!-- LEFT: gallery + details -->
+        <!-- LEFT column -->
         <div class="tour-main">
-          <!-- Gallery (click any image to view full screen) -->
+          <!-- 2. Image gallery (preview). Click any image → expanded gallery. -->
           <div class="tour-gallery-main">
             <img data-lightbox src="/images/revamp/placa_rei.webp" alt="The medieval Plaça del Rei in Barcelona's Gothic Quarter" />
           </div>
@@ -51,11 +51,21 @@
             <div class="photo-card"><img data-lightbox src="/images/revamp/gothic_alley.webp" alt="A Gothic Quarter alley" /></div>
             <div class="photo-card"><img data-lightbox src="/images/revamp/lleo_morera.webp" alt="A modernisme façade on Passeig de Gràcia" /></div>
           </div>
+          <!-- Extra photos: shown only inside the expanded gallery, not the preview.
+               Add more <img data-lightbox> here in the future. -->
+          <div data-gallery-pool hidden>
+            <img data-lightbox src="/images/revamp/placa_catalunya.webp" alt="Plaça de Catalunya" />
+            <img data-lightbox src="/images/revamp/gaudi_facade.webp" alt="A Gaudí façade detail" />
+            <img data-lightbox src="/images/revamp/sfn_square.webp" alt="Plaça de Sant Felip Neri" />
+          </div>
 
-          <!-- Subtitle directly under the pictures -->
-          <p class="tour-lead">Three of Barcelona's icons in one walk: trace the city from Gaudí's Eixample to the medieval heart of the Old Town.</p>
+          <!-- 3. Subtitle (after the gallery) -->
+          <p class="tour-lead">Three of Barcelona's icons in one walk: trace the city from Gaudí's Eixample to the medieval heart of the Old Town, with a local guide in a small group.</p>
 
-          <!-- Highlights (no decorations) -->
+          <!-- 4. Loved by English speakers -->
+          <p class="tour-loved"><b>Loved by English speakers</b> — 96% of English-speaking travellers rated this tour 5 stars.</p>
+
+          <!-- 5. Highlights -->
           <section class="tour-block">
             <h2 class="section-label">Highlights</h2>
             <ul class="highlights">
@@ -66,7 +76,7 @@
             </ul>
           </section>
 
-          <!-- The Route (larger heading) -->
+          <!-- The Route -->
           <section class="tour-block">
             <h2 class="section-label route-label">The Route</h2>
             <ul class="route">
@@ -84,13 +94,14 @@
               <li><span class="num">09</span><span><span class="stop">Plaça Sant Felip Neri</span> &nbsp;·&nbsp; <span class="dur">10 min</span></span></li>
               <li><span class="num">10</span><span><span class="stop">Plaça del Rei</span> &nbsp;·&nbsp; <span class="dur">5 min</span></span></li>
             </ul>
+            <!-- Tour ends: simple brown line + checkered flag (Canva) -->
             <div class="route-end">
-              <svg class="re-ic" viewBox="0 0 24 24" fill="none" stroke="#fff8ef" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.2-7-11a7 7 0 0 1 14 0c0 5.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
+              <svg class="re-flag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22V4"/><path d="M5 5h11l-1.5 3L16 11H5"/><path d="M8 5v3M11 5v3M8 8h3"/></svg>
               <span>Tour ends at Plaça del Rei</span>
             </div>
           </section>
 
-          <!-- Good to know (icons pending owner's Canva set) -->
+          <!-- Good to know (icons placeholder pending Canva set) -->
           <section class="tour-block">
             <h2 class="section-label">Good to know</h2>
             <div class="gtk">
@@ -102,26 +113,24 @@
           </section>
         </div>
 
-        <!-- RIGHT: booking panel (sticky; reuses live availability) -->
+        <!-- RIGHT: compact booking card (reuses live availability) -->
         <aside>
           <form class="book" id="booking-form" novalidate>
-            <div class="book-head">Reserve your spot<span class="from">from 25€</span></div>
-            <p class="book-cancel">✓ Free cancellation</p>
-            <p class="book-loved"><b>Loved by English speakers</b><br />96% of English-speaking travellers rated this tour 5 stars</p>
+            <div class="book-price">From <b>€25</b> per person</div>
 
-            <!-- Guests -->
-            <div class="pill stepper">
-              <span class="pic">👤</span>
-              <span class="who">Adult<small>Age 13+</small></span>
+            <!-- Guests: adults + children -->
+            <div class="book-field">
+              <span class="bf-ic">👤</span>
+              <span class="bf-label">Adults</span>
               <span class="stepper-ctrl">
                 <button type="button" data-step="adult-dec" aria-label="One fewer adult" disabled>−</button>
                 <span class="count" id="adult-count">1</span>
                 <button type="button" data-step="adult-inc" aria-label="One more adult">+</button>
               </span>
             </div>
-            <div class="pill stepper">
-              <span class="pic">🧒</span>
-              <span class="who">Child<small>Age 0–12</small></span>
+            <div class="book-field">
+              <span class="bf-ic">🧒</span>
+              <span class="bf-label">Children</span>
               <span class="stepper-ctrl">
                 <button type="button" data-step="child-dec" aria-label="One fewer child" disabled>−</button>
                 <span class="count" id="child-count">0</span>
@@ -129,9 +138,16 @@
               </span>
             </div>
 
-            <!-- Language (determines which tour is booked) -->
-            <div class="book-select">
-              <span class="pic">🗛</span>
+            <!-- Select date (opens the calendar) -->
+            <button type="button" class="book-field" id="date-trigger">
+              <span class="bf-ic">📅</span>
+              <span class="bf-label" id="date-label">Select date</span>
+              <span class="bf-caret">▾</span>
+            </button>
+
+            <!-- Language -->
+            <div class="book-field">
+              <span class="bf-ic">🗛</span>
               <select id="tour_language" name="language" aria-label="Tour language">
                 <option value="English" selected>English</option>
                 <option value="German">German</option>
@@ -139,18 +155,15 @@
                 <option value="Italian">Italian</option>
                 <option value="French">French</option>
               </select>
+              <span class="bf-caret">▾</span>
             </div>
 
-            <!-- Private tour -->
-            <label class="book-private">
-              <input type="checkbox" id="book-private" name="private_opt" />
-              <span>Make it a private tour
-                <small class="bp-note">Just your group. Price updates automatically.</small>
-              </span>
-            </label>
+            <button type="button" class="btn-blue" id="check-availability">Check availability</button>
 
-            <!-- Calendar (manager-controlled availability) -->
-            <div class="book-cal">
+            <div class="book-cancel"><span class="bc-ic">✓</span><span><b>Free cancellation</b> — cancel up to 24 hours in advance for a full refund</span></div>
+
+            <!-- Calendar popover -->
+            <div class="book-cal" id="book-cal" hidden>
               <div class="cal-head">
                 <button type="button" id="rr-cal-prev" aria-label="Previous month">‹</button>
                 <span class="mon" id="rr-cal-title">—</span>
@@ -159,44 +172,41 @@
               <div class="cal-weekdays"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
               <div class="cal-grid" id="rr-cal-grid"></div>
             </div>
-            <p class="book-cancel" id="rr-cal-selected" style="color:var(--navy);font-weight:600;margin:10px 0 0;"></p>
 
-            <p class="slots-label">Available times</p>
-            <div class="slots" id="tour-time-options"></div>
+            <!-- Options box (appears once a date is chosen) -->
+            <div class="book-options" id="book-options" hidden>
+              <div class="bo-date" id="bo-date"></div>
+              <p class="bo-times-label">Select a starting time</p>
+              <div class="slots" id="tour-time-options"></div>
 
-            <div class="book-total">
-              <span class="t-lab">Total</span>
-              <span class="t-val" id="book-total-val">€25</span>
-            </div>
+              <label class="bo-private"><input type="checkbox" id="book-private" /> Private tour</label>
 
-            <!-- Contact details (revealed once a time is chosen) -->
-            <div id="book-contact" hidden>
-              <div class="cf-field" style="margin-bottom:10px;">
-                <input type="text" name="name" placeholder="Full name" required />
+              <div class="bo-price">
+                <div class="bo-total-row"><span class="bo-lab">Total</span><span class="bo-total" id="bo-total">€25.00</span></div>
+                <p class="bo-break" id="bo-break"><span>1 participant</span> · All taxes and fees included</p>
               </div>
-              <div class="cf-field" style="margin-bottom:10px;">
-                <input type="email" name="email" placeholder="Email" required />
+
+              <button type="submit" class="btn-blue" id="book-continue">Continue</button>
+
+              <div class="book-contact" id="book-contact" hidden>
+                <input type="text" name="name" placeholder="Full name" />
+                <input type="email" name="email" placeholder="Email" />
+                <input type="tel" name="phone" placeholder="Phone" />
               </div>
-              <div class="cf-field" style="margin-bottom:10px;">
-                <input type="tel" name="phone" placeholder="Phone" required />
-              </div>
+
+              <div class="book-cancel"><span class="bc-ic">✓</span><span>Free cancellation up to 24 hours before the tour</span></div>
+              <p class="book-msg" id="book-msg" role="status"></p>
             </div>
 
             <input type="hidden" id="tour_date" name="tour_date" />
             <input type="hidden" id="tour_time" name="tour_time" />
-            <button type="submit" class="btn btn-primary booking-submit">Request to book</button>
-            <p class="book-msg" id="book-msg" role="status"></p>
-            <ul class="book-badges">
-              <li>Small group, local guide</li>
-              <li>Pay the guide after the tour</li>
-            </ul>
           </form>
         </aside>
       </div>
 
-      <!-- Reviews: full-width summary + carousel -->
-      <section class="tour-block" aria-label="Customer reviews">
-        <h2 class="section-label">Customer reviews</h2>
+      <!-- What travelers loved: full-width summary + carousel -->
+      <section class="tour-block" aria-label="What travelers loved">
+        <h2 class="section-label">What travelers loved</h2>
         <div class="review-summary">
           <div class="rs-score">
             <div class="rs-num">4.8<span>/5</span></div>
@@ -206,36 +216,48 @@
           <div class="rs-bars">
             <div class="rs-bar"><span class="rs-cat">Guide</span><span class="rs-track"><span class="rs-fill" style="width:98%"></span></span><span class="rs-val">4.9</span></div>
             <div class="rs-bar"><span class="rs-cat">Value for money</span><span class="rs-track"><span class="rs-fill" style="width:94%"></span></span><span class="rs-val">4.7</span></div>
-            <div class="rs-bar"><span class="rs-cat">Organisation</span><span class="rs-track"><span class="rs-fill" style="width:96%"></span></span><span class="rs-val">4.8</span></div>
-            <div class="rs-bar"><span class="rs-cat">Safety</span><span class="rs-track"><span class="rs-fill" style="width:98%"></span></span><span class="rs-val">4.9</span></div>
+            <div class="rs-bar"><span class="rs-cat">Comfortable pace</span><span class="rs-track"><span class="rs-fill" style="width:96%"></span></span><span class="rs-val">4.8</span></div>
+            <div class="rs-bar"><span class="rs-cat">Guide clarity</span><span class="rs-track"><span class="rs-fill" style="width:98%"></span></span><span class="rs-val">4.9</span></div>
           </div>
         </div>
 
         <div class="reviews-carousel">
           <div class="reviews-track">
             <article class="review-card">
-              <div class="review-head"><span class="review-avatar">A</span><span class="review-id"><span class="review-name">Alireza</span><span class="review-meta">Iran · 1 review</span></span></div>
+              <div class="review-head"><span class="review-avatar">A</span><span class="review-id"><span class="review-name">Alireza <span class="review-country">· Iran</span></span><span class="review-meta">1 review</span></span></div>
               <div class="review-sub">Travelled solo · May 2026</div>
               <div class="stars" aria-hidden="true">★★★★★</div>
               <p>The tour guide was amazing and funny, and I really enjoyed the experience. We saw everything we hoped for and learned so much about the city's history along the way.</p>
             </article>
             <article class="review-card">
-              <div class="review-head"><span class="review-avatar">M</span><span class="review-id"><span class="review-name">Mike</span><span class="review-meta">United States · 2 reviews</span></span></div>
+              <div class="review-head"><span class="review-avatar">M</span><span class="review-id"><span class="review-name">Mike <span class="review-country">· United States</span></span><span class="review-meta">2 reviews</span></span></div>
               <div class="review-sub">Travelled solo · May 2026</div>
               <div class="stars" aria-hidden="true">★★★★★</div>
               <p>Great tour covering all the must-see spots of Barcelona! Our guide was knowledgeable and the small group made it easy to ask questions. Highly recommend.</p>
             </article>
             <article class="review-card">
-              <div class="review-head"><span class="review-avatar">S</span><span class="review-id"><span class="review-name">Sophie</span><span class="review-meta">France · 1 review</span></span></div>
+              <div class="review-head"><span class="review-avatar">S</span><span class="review-id"><span class="review-name">Sophie <span class="review-country">· France</span></span><span class="review-meta">1 review</span></span></div>
               <div class="review-sub">Travelled as a couple · April 2026</div>
               <div class="stars" aria-hidden="true">★★★★★</div>
               <p>A perfect introduction to Barcelona. We loved how the walk connected Gaudí's buildings to the old town — it all made sense by the end. The pace was relaxed and friendly.</p>
             </article>
             <article class="review-card">
-              <div class="review-head"><span class="review-avatar">L</span><span class="review-id"><span class="review-name">Luca</span><span class="review-meta">Italy · 3 reviews</span></span></div>
+              <div class="review-head"><span class="review-avatar">L</span><span class="review-id"><span class="review-name">Luca <span class="review-country">· Italy</span></span><span class="review-meta">3 reviews</span></span></div>
               <div class="review-sub">Travelled with family · April 2026</div>
               <div class="stars" aria-hidden="true">★★★★★</div>
               <p>Our kids stayed engaged the whole time, which says a lot! The guide adapted the stories for them. Three landmarks in one morning without ever feeling rushed.</p>
+            </article>
+            <article class="review-card">
+              <div class="review-head"><span class="review-avatar">N</span><span class="review-id"><span class="review-name">Nadia <span class="review-country">· Germany</span></span><span class="review-meta">5 reviews</span></span></div>
+              <div class="review-sub">Travelled as a couple · March 2026</div>
+              <div class="stars" aria-hidden="true">★★★★★</div>
+              <p>Brilliant from start to finish. Clear explanations, great walking route, and genuine local tips we used for the rest of our trip. Worth every minute.</p>
+            </article>
+            <article class="review-card">
+              <div class="review-head"><span class="review-avatar">J</span><span class="review-id"><span class="review-name">James <span class="review-country">· United Kingdom</span></span><span class="review-meta">2 reviews</span></span></div>
+              <div class="review-sub">Travelled solo · March 2026</div>
+              <div class="stars" aria-hidden="true">★★★★★</div>
+              <p>Exactly what I wanted — the big sights plus the stories behind them, at a comfortable pace. Our guide clearly loves the city and it shows.</p>
             </article>
           </div>
           <div class="reviews-arrows">
@@ -247,14 +269,13 @@
     </div>
   </main>
 
-  <!-- FOOTER (dark contact bar) -->
   <footer>
     <div class="footer-bar">
       <div class="container">
         <p class="footer-contact">Contact us at: <a href="mailto:rootsandroadstours@gmail.com">rootsandroadstours@gmail.com</a></p>
         <div class="footer-socials">
           <a href="https://www.instagram.com/rootsandroadsbcn/" target="_blank" rel="noopener" aria-label="Instagram"><img src="/images/instagramIcon_v1.svg" alt="" /></a>
-          <a href="https://wa.me/34000000000" target="_blank" rel="noopener" aria-label="WhatsApp"><img src="/images/whatsappIcon_v1.svg" alt="" /></a>
+          <a href="https://wa.me/34934520142" target="_blank" rel="noopener" aria-label="WhatsApp"><img src="/images/whatsappIcon_v1.svg" alt="" /></a>
           <a href="https://www.tiktok.com/@rootsandroadsbcn" target="_blank" rel="noopener" aria-label="TikTok"><img src="/images/tiktokIcon_v1.svg" alt="" /></a>
           <a href="https://www.facebook.com/rootsandroadsbcn" target="_blank" rel="noopener" aria-label="Facebook"><img src="/images/facebookIcon_v1.svg" alt="" /></a>
         </div>
@@ -266,9 +287,15 @@
     </div>
   </footer>
 
+  <!-- Lightbox (expanded, scrollable gallery) -->
   <div class="lightbox" id="lightbox" aria-hidden="true">
     <button class="lightbox-close" aria-label="Close">&times;</button>
-    <img src="" alt="" />
+    <div class="lightbox-main">
+      <button class="lb-nav lb-prev" aria-label="Previous">&lsaquo;</button>
+      <img src="" alt="" />
+      <button class="lb-nav lb-next" aria-label="Next">&rsaquo;</button>
+    </div>
+    <div class="lightbox-thumbs"></div>
   </div>
 
   <script src="/v2/js/booking.js" defer></script>

@@ -1,260 +1,305 @@
 /* ============================================================
    Roots & Roads V2 — booking widget
-   Reuses the EXISTING live availability + booking integration
-   (the same Apps Script web app the current site's main_js.js uses).
-   Nothing about the backend, the manager's access or the guide
-   portal changes — this only reads availability and posts a request.
+   Reuses the EXISTING manager-controlled availability web app
+   (Apps Script). Nothing here touches the backend or the portal.
 
-   Availability: GET  <endpoint>?ym=YYYY-MM&callback=…  (JSONP)
-     -> { ym, days: { "YYYY-MM-DD": [ {language,time,spotsLeft,available,status} ] } }
-   Booking:      POST <endpoint>  (FormData, no-cors)
+   Flow (GetYourGuide-style):
+     1. Set adults + children and language.
+     2. "Check availability" / "Select date" opens the calendar.
+     3. Pick a date -> an options box appears with that day's start
+        times (from live availability), a Private-tour tick, the
+        price (tax-inclusive) and Continue.
+     4. Continue reveals the contact fields, then submits the request.
+
+   PRICES are tax-inclusive (the €25 already includes all taxes/fees).
    ============================================================ */
 (function () {
   "use strict";
 
-  // Same deployment the live site already points at.
-  var ENDPOINT = "https://script.google.com/macros/s/AKfycbzGjk_fmnHOqlAmiOi8U2cTMBbkv6l7awGTEGicgwk5On88XeivaD4SlJzYWAl-aw7Z/exec";
-
   var form = document.getElementById("booking-form");
   if (!form) return;
 
-  // ---- Pricing (temporary; easy to adjust later) -------------
-  var PRICE_ADULT = 25;     // € per adult (public group tour)
-  var PRICE_CHILD = 13;     // € per child
-  // Private tour: whole-group total = min(180, 25 × guests + 30)
-  function privateTotal(guests) { return Math.min(180, PRICE_ADULT * guests + 30); }
+  /* ---- Config -------------------------------------------- */
+  // Live availability + booking endpoint (manager-controlled). READ ONLY use.
+  var ENDPOINT = "https://script.google.com/macros/s/AKfycbzGjk_fmnHOqlAmiOi8U2cTMBbkv6l7awGTEGicgwk5On88XeivaD4SlJzYWAl-aw7Z/exec";
+  var PRICE_ADULT = 25;   // € per adult, tax-inclusive
+  var PRICE_CHILD = 13;   // € per child, tax-inclusive
+  function privateTotal(guests) { return Math.min(180, PRICE_ADULT * guests + 30); } // private premium, capped
 
-  // ---- Elements ----------------------------------------------
-  var langSel   = document.getElementById("tour_language");
-  var adultCount = document.getElementById("adult-count");
-  var childCount = document.getElementById("child-count");
-  var privateChk = document.getElementById("book-private");
-  var totalEl   = document.getElementById("book-total-val");
+  var MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+  var WK = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
 
-  var calTitle = document.getElementById("rr-cal-title");
-  var calPrev  = document.getElementById("rr-cal-prev");
-  var calNext  = document.getElementById("rr-cal-next");
-  var calGrid  = document.getElementById("rr-cal-grid");
-  var calSelected = document.getElementById("rr-cal-selected");
-  var slotsBox = document.getElementById("tour-time-options");
+  /* ---- State --------------------------------------------- */
+  var state = {
+    adults: 1, children: 0,
+    language: "English",
+    date: null,        // "YYYY-MM-DD"
+    time: null,
+    isPrivate: false,
+    viewY: 0, viewM: 0  // calendar month on screen
+  };
+  var cache = {};        // availability by "YYYY-MM"
 
-  var dateHidden = document.getElementById("tour_date");
-  var timeHidden = document.getElementById("tour_time");
-  var contactBox = document.getElementById("book-contact");
-  var submitBtn  = form.querySelector(".booking-submit");
-  var msgEl      = document.getElementById("book-msg");
+  /* ---- Elements ------------------------------------------ */
+  var el = {
+    adultCount: document.getElementById("adult-count"),
+    childCount: document.getElementById("child-count"),
+    language:   document.getElementById("tour_language"),
+    dateLabel:  document.getElementById("date-label"),
+    dateTrigger:document.getElementById("date-trigger"),
+    check:      document.getElementById("check-availability"),
+    cal:        document.getElementById("book-cal"),
+    calTitle:   document.getElementById("rr-cal-title"),
+    calPrev:    document.getElementById("rr-cal-prev"),
+    calNext:    document.getElementById("rr-cal-next"),
+    calGrid:    document.getElementById("rr-cal-grid"),
+    options:    document.getElementById("book-options"),
+    boDate:     document.getElementById("bo-date"),
+    slots:      document.getElementById("tour-time-options"),
+    priv:       document.getElementById("book-private"),
+    total:      document.getElementById("bo-total"),
+    breakdown:  document.getElementById("bo-break"),
+    continue:   document.getElementById("book-continue"),
+    contact:    document.getElementById("book-contact"),
+    msg:        document.getElementById("book-msg"),
+    hidDate:    document.getElementById("tour_date"),
+    hidTime:    document.getElementById("tour_time")
+  };
 
-  // ---- Localization (follows <html lang>) --------------------
-  var LANG = (document.documentElement.lang || "en").slice(0, 2).toLowerCase();
-  var LOCALE = { en: "en-GB", es: "es-ES", fr: "fr-FR", de: "de-DE", it: "it-IT" }[LANG] || "en-GB";
-  var T = {
-    en: { choose: "Pick a date to see times.", none: "No tours on this date.", selected: "Selected:", closed: "Sold out", sending: "Sending…", book: "Request to book", ok: "Thank you! We've received your request and will email you shortly to confirm.", err: "Something went wrong. Please try again or email us directly.", total: "Total", from: "from", need: "Please choose a date and time." },
-    es: { choose: "Elige una fecha para ver horarios.", none: "No hay tours en esta fecha.", selected: "Seleccionado:", closed: "Agotado", sending: "Enviando…", book: "Solicitar reserva", ok: "¡Gracias! Hemos recibido tu solicitud y te escribiremos pronto para confirmar.", err: "Algo ha salido mal. Inténtalo de nuevo o escríbenos directamente.", total: "Total", from: "desde", need: "Elige una fecha y una hora." },
-    fr: { choose: "Choisissez une date pour voir les horaires.", none: "Aucun tour à cette date.", selected: "Sélectionné :", closed: "Complet", sending: "Envoi…", book: "Demander à réserver", ok: "Merci ! Nous avons bien reçu votre demande et vous écrirons bientôt pour confirmer.", err: "Une erreur s'est produite. Réessayez ou écrivez-nous directement.", total: "Total", from: "à partir de", need: "Choisissez une date et un horaire." },
-    de: { choose: "Wählen Sie ein Datum, um Zeiten zu sehen.", none: "Keine Touren an diesem Datum.", selected: "Ausgewählt:", closed: "Ausgebucht", sending: "Senden…", book: "Buchung anfragen", ok: "Vielen Dank! Wir haben Ihre Anfrage erhalten und melden uns in Kürze per E-Mail.", err: "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut oder schreiben Sie uns direkt.", total: "Gesamt", from: "ab", need: "Bitte wählen Sie Datum und Uhrzeit." },
-    it: { choose: "Scegli una data per vedere gli orari.", none: "Nessun tour in questa data.", selected: "Selezionato:", closed: "Esaurito", sending: "Invio…", book: "Richiedi prenotazione", ok: "Grazie! Abbiamo ricevuto la tua richiesta e ti scriveremo a breve per confermare.", err: "Qualcosa è andato storto. Riprova o scrivici direttamente.", total: "Totale", from: "da", need: "Scegli una data e un orario." }
-  }[LANG] || null;
-  var t = T || { choose: "Pick a date to see times.", none: "No tours on this date.", selected: "Selected:", closed: "Sold out", sending: "Sending…", book: "Request to book", ok: "Thank you! We'll email you to confirm.", err: "Something went wrong.", total: "Total", from: "from", need: "Please choose a date and time." };
+  /* ---- Helpers ------------------------------------------- */
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function ymOf(y, m) { return y + "-" + pad(m + 1); }
+  function todayISO() { var d = new Date(); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+  function money(n) { return "€" + n.toFixed(2); }
 
-  // ---- State -------------------------------------------------
-  var today = new Date(); today.setHours(0, 0, 0, 0);
-  var viewYear = today.getFullYear(), viewMonth = today.getMonth();
-  var selectedISO = "", selectedTime = "";
-  var monthSlots = {};   // { iso: [ {language,time,spotsLeft,available} ] }
-
-  // ---- Helpers -----------------------------------------------
-  function pad2(n) { return String(n).padStart(2, "0"); }
-  function ymKey(y, m) { return y + "-" + pad2(m + 1); }
-  function isoDate(y, m, d) { return y + "-" + pad2(m + 1) + "-" + pad2(d); }
-  function isoToDate(iso) { var p = iso.split("-").map(Number); return new Date(p[0], p[1] - 1, p[2]); }
-  function mondayIndex(date) { return (date.getDay() + 6) % 7; }
-  function selectedLanguage() { return String(langSel ? langSel.value : "English").trim(); }
-  function adults() { return Number(adultCount.textContent) || 0; }
-  function children() { return Number(childCount.textContent) || 0; }
-  function guests() { return adults() + children(); }
-  function timeToMin(s) {
-    s = String(s || "").trim();
-    var ap = s.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
-    if (ap) { var h = Number(ap[1]); if (ap[3].toUpperCase() === "PM" && h !== 12) h += 12; if (ap[3].toUpperCase() === "AM" && h === 12) h = 0; return h * 60 + Number(ap[2]); }
-    var hm = s.match(/^(\d{1,2}):(\d{2})$/); if (hm) return Number(hm[1]) * 60 + Number(hm[2]);
-    return 99999;
-  }
-
-  // ---- Pricing display ---------------------------------------
-  function recalcTotal() {
-    var total = privateChk && privateChk.checked
-      ? privateTotal(guests())
-      : PRICE_ADULT * adults() + PRICE_CHILD * children();
-    totalEl.textContent = "€" + total;
-  }
-
-  // ---- Availability (JSONP, same contract as main_js.js) -----
-  function normalizeSlot(s) {
-    var status = String(s.status || "").toUpperCase();
-    var spots = Number(s.spotsLeft != null ? s.spotsLeft : (s.spots_left != null ? s.spots_left : 0));
-    return {
-      language: String(s.language || "").trim(),
-      time: String(s.time || "").trim(),
-      spotsLeft: spots,
-      available: s.available === true && !status.startsWith("CLOSED") && spots > 0
+  // JSONP fetch of one month's availability
+  function fetchMonth(ym, cb) {
+    if (cache[ym]) { cb(cache[ym]); return; }
+    var name = "rrcal_" + ym.replace("-", "_") + "_" + Date.now();
+    var s = document.createElement("script");
+    var done = false;
+    window[name] = function (data) {
+      done = true;
+      cache[ym] = (data && data.days) ? data.days : {};
+      cleanup();
+      cb(cache[ym]);
     };
+    function cleanup() { try { delete window[name]; } catch (e) { window[name] = undefined; } if (s.parentNode) s.parentNode.removeChild(s); }
+    s.onerror = function () { if (!done) { cache[ym] = {}; cleanup(); cb({}); } };
+    s.src = ENDPOINT + "?ym=" + encodeURIComponent(ym) + "&callback=" + name;
+    document.body.appendChild(s);
+    setTimeout(function () { if (!done) { cache[ym] = {}; cleanup(); cb({}); } }, 9000);
   }
-  function fetchMonth(ym) {
-    return new Promise(function (resolve) {
-      var cb = "rrV2Avail_" + Date.now() + "_" + Math.floor(Math.random() * 1e5);
-      var script = document.createElement("script");
-      window[cb] = function (json) {
-        var out = {};
-        try {
-          if (json && json.days) Object.keys(json.days).forEach(function (iso) {
-            out[iso] = Array.isArray(json.days[iso]) ? json.days[iso].map(normalizeSlot) : [];
-          });
-        } catch (e) { /* ignore malformed payload */ }
-        delete window[cb]; script.remove(); resolve(out);
-      };
-      script.onerror = function () { delete window[cb]; script.remove(); resolve({}); };
-      script.src = ENDPOINT + (ENDPOINT.indexOf("?") > -1 ? "&" : "?") + "ym=" + encodeURIComponent(ym) + "&callback=" + cb + "&t=" + Date.now();
-      document.body.appendChild(script);
-    });
-  }
-  // All slots for a date in the selected language (keeps closed ones so we can grey them).
-  function slotsForDate(iso) {
-    var lang = selectedLanguage().toLowerCase();
-    return (monthSlots[iso] || [])
-      .filter(function (s) { return s.language.toLowerCase() === lang; })
-      .sort(function (a, b) { return timeToMin(a.time) - timeToMin(b.time); });
-  }
-  function openSlotsForDate(iso) { return slotsForDate(iso).filter(function (s) { return s.available; }); }
 
-  // ---- Calendar rendering ------------------------------------
-  function dayState(btn, iso) {
-    var d = isoToDate(iso); d.setHours(0, 0, 0, 0);
-    var past = d < today;
-    var open = openSlotsForDate(iso).length > 0;
-    btn.classList.toggle("is-past", past);
-    btn.classList.toggle("is-open", !past && open);
-    btn.classList.toggle("is-closed", !past && !open);
-    btn.disabled = past || !open;
-  }
-  function renderSlots() {
-    selectedTime = ""; timeHidden.value = ""; slotsBox.innerHTML = "";
-    if (!selectedISO) { slotsBox.innerHTML = '<p class="slot-placeholder">' + t.choose + "</p>"; return; }
-    var all = slotsForDate(selectedISO);
-    if (!all.length) { slotsBox.innerHTML = '<p class="slot-placeholder">' + t.none + "</p>"; return; }
-    all.forEach(function (s) {
-      var b = document.createElement("button");
-      b.type = "button"; b.className = "slot"; b.dataset.time = s.time;
-      // Show every shift; grey out (disable) the closed one, keep the open one clickable.
-      b.innerHTML = s.time + (s.available ? "" : " <small>" + t.closed + "</small>");
-      b.disabled = !s.available;
-      if (s.available) b.addEventListener("click", function () {
-        selectedTime = s.time; timeHidden.value = s.time;
-        slotsBox.querySelectorAll(".slot").forEach(function (x) { x.classList.toggle("sel", x.dataset.time === selectedTime); });
-        if (contactBox) contactBox.hidden = false;
-      });
-      slotsBox.appendChild(b);
+  // Slots available for a given date in the chosen language
+  function slotsFor(days, date) {
+    var list = (days && days[date]) ? days[date] : [];
+    return list.filter(function (e) {
+      return e && e.available !== false && (!e.language || e.language === state.language);
     });
   }
+  function dayHasOpening(days, date) { return slotsFor(days, date).length > 0; }
+
+  /* ---- Price --------------------------------------------- */
+  function recalcPrice() {
+    var guests = state.adults + state.children;
+    var total, parts;
+    if (state.isPrivate) {
+      total = privateTotal(guests);
+      parts = "Private tour · up to " + guests + (guests === 1 ? " person" : " people");
+    } else {
+      total = state.adults * PRICE_ADULT + state.children * PRICE_CHILD;
+      parts = state.adults + (state.adults === 1 ? " adult" : " adults");
+      if (state.children > 0) parts += " + " + state.children + (state.children === 1 ? " child" : " children");
+    }
+    if (el.total) el.total.textContent = money(total);
+    if (el.breakdown) el.breakdown.innerHTML = "<span>" + parts + "</span> · All taxes and fees included";
+  }
+
+  /* ---- Steppers ------------------------------------------ */
+  function setStepperDisabled() {
+    form.querySelector('[data-step="adult-dec"]').disabled = state.adults <= 1;
+    form.querySelector('[data-step="child-dec"]').disabled = state.children <= 0;
+  }
+  form.querySelectorAll("[data-step]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var k = btn.getAttribute("data-step");
+      if (k === "adult-inc") state.adults = Math.min(15, state.adults + 1);
+      if (k === "adult-dec") state.adults = Math.max(1, state.adults - 1);
+      if (k === "child-inc") state.children = Math.min(15, state.children + 1);
+      if (k === "child-dec") state.children = Math.max(0, state.children - 1);
+      el.adultCount.textContent = state.adults;
+      el.childCount.textContent = state.children;
+      setStepperDisabled();
+      recalcPrice();
+    });
+  });
+
+  /* ---- Language ------------------------------------------ */
+  el.language.addEventListener("change", function () {
+    state.language = el.language.value;
+    // Re-render the current month and, if a date is open, its slots
+    renderCalendar();
+    if (state.date) selectDate(state.date);
+  });
+
+  /* ---- Calendar ------------------------------------------ */
+  function openCalendar() {
+    el.cal.hidden = false;
+    renderCalendar();
+    el.cal.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  el.check.addEventListener("click", openCalendar);
+  el.dateTrigger.addEventListener("click", openCalendar);
+  el.calPrev.addEventListener("click", function () { shiftMonth(-1); });
+  el.calNext.addEventListener("click", function () { shiftMonth(1); });
+
+  function shiftMonth(delta) {
+    var d = new Date(state.viewY, state.viewM + delta, 1);
+    state.viewY = d.getFullYear(); state.viewM = d.getMonth();
+    renderCalendar();
+  }
+
   function renderCalendar() {
-    calTitle.textContent = new Date(viewYear, viewMonth, 1).toLocaleString(LOCALE, { month: "long", year: "numeric" });
-    calPrev.disabled = (viewYear === today.getFullYear() && viewMonth === today.getMonth());
-    calGrid.innerHTML = '<p class="cal-loading">…</p>';
-    return fetchMonth(ymKey(viewYear, viewMonth)).then(function (data) {
-      monthSlots = data;
-      calGrid.innerHTML = "";
-      var firstIdx = mondayIndex(new Date(viewYear, viewMonth, 1));
-      var days = new Date(viewYear, viewMonth + 1, 0).getDate();
-      for (var i = 0; i < firstIdx; i++) {
-        var blank = document.createElement("button"); blank.className = "is-blank"; blank.disabled = true; blank.tabIndex = -1; calGrid.appendChild(blank);
+    var ym = ymOf(state.viewY, state.viewM);
+    el.calTitle.textContent = MONTHS[state.viewM] + " " + state.viewY;
+    // Disable prev when at or before the current month
+    var now = new Date();
+    el.calPrev.disabled = (state.viewY < now.getFullYear()) ||
+      (state.viewY === now.getFullYear() && state.viewM <= now.getMonth());
+    el.calGrid.innerHTML = '<div class="cal-loading" style="grid-column:1/-1">Loading availability…</div>';
+
+    fetchMonth(ym, function (days) {
+      if (ymOf(state.viewY, state.viewM) !== ym) return; // user moved on
+      el.calGrid.innerHTML = "";
+      var first = new Date(state.viewY, state.viewM, 1);
+      // Monday-first offset
+      var lead = (first.getDay() + 6) % 7;
+      for (var i = 0; i < lead; i++) {
+        var blank = document.createElement("button");
+        blank.className = "is-blank"; blank.disabled = true; blank.tabIndex = -1;
+        el.calGrid.appendChild(blank);
       }
-      for (var d = 1; d <= days; d++) {
-        var iso = isoDate(viewYear, viewMonth, d);
-        var btn = document.createElement("button");
-        btn.type = "button"; btn.textContent = String(d); btn.dataset.date = iso;
-        dayState(btn, iso);
-        btn.addEventListener("click", (function (iso, btn) { return function () {
-          if (btn.disabled) return;
-          selectedISO = iso; dateHidden.value = iso;
-          calGrid.querySelectorAll("button").forEach(function (x) { x.classList.toggle("sel", x.dataset.date === selectedISO); });
-          var pretty = isoToDate(iso).toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" });
-          calSelected.textContent = t.selected + " " + pretty;
-          renderSlots();
-        }; })(iso, btn));
-        calGrid.appendChild(btn);
+      var daysInMonth = new Date(state.viewY, state.viewM + 1, 0).getDate();
+      var today = todayISO();
+      for (var dnum = 1; dnum <= daysInMonth; dnum++) {
+        var date = ymOf(state.viewY, state.viewM) + "-" + pad(dnum);
+        var b = document.createElement("button");
+        b.type = "button"; b.textContent = dnum;
+        if (date < today) { b.className = "is-past"; b.disabled = true; }
+        else if (dayHasOpening(days, date)) {
+          b.className = "is-open";
+          if (date === state.date) b.classList.add("sel");
+          (function (dd) { b.addEventListener("click", function () { selectDate(dd); }); })(date);
+        } else { b.className = "is-closed"; b.disabled = true; }
+        el.calGrid.appendChild(b);
       }
     });
   }
 
-  // ---- Steppers ----------------------------------------------
-  function bump(el, delta, min) {
-    var v = Math.max(min, (Number(el.textContent) || 0) + delta);
-    el.textContent = v; recalcTotal();
+  function prettyDate(date) {
+    var p = date.split("-");
+    var d = new Date(+p[0], +p[1] - 1, +p[2]);
+    return WK[d.getDay()] + ", " + (+p[2]) + " " + MONTHS[d.getMonth()] + " " + p[0];
   }
-  form.querySelectorAll("[data-step]").forEach(function (b) {
-    b.addEventListener("click", function () {
-      var s = b.dataset.step;
-      if (s === "adult-inc") bump(adultCount, 1, 1);
-      if (s === "adult-dec") bump(adultCount, -1, 1);
-      if (s === "child-inc") bump(childCount, 1, 0);
-      if (s === "child-dec") bump(childCount, -1, 0);
-      // adult minus disabled at 1, child minus disabled at 0
-      form.querySelector('[data-step="adult-dec"]').disabled = adults() <= 1;
-      form.querySelector('[data-step="child-dec"]').disabled = children() <= 0;
+
+  /* ---- Pick a date -> options box ------------------------ */
+  function selectDate(date) {
+    state.date = date; state.time = null;
+    el.dateLabel.textContent = prettyDate(date);
+    el.hidDate.value = date;
+    el.cal.hidden = true;
+    // mark selected in grid (if still rendered)
+    el.calGrid.querySelectorAll("button").forEach(function (b) { b.classList.remove("sel"); });
+
+    var ym = date.slice(0, 7);
+    fetchMonth(ym, function (days) {
+      var list = slotsFor(days, date);
+      el.boDate.textContent = prettyDate(date);
+      el.slots.innerHTML = "";
+      if (!list.length) {
+        el.slots.innerHTML = '<span class="slot-placeholder">No start times available for this language on this date.</span>';
+      } else {
+        list.sort(function (a, b) { return (a.time || "").localeCompare(b.time || ""); });
+        list.forEach(function (e) {
+          var btn = document.createElement("button");
+          btn.type = "button"; btn.className = "slot";
+          var left = (typeof e.spotsLeft === "number" && e.spotsLeft <= 6 && e.spotsLeft > 0) ? "  ·  " + e.spotsLeft + " left" : "";
+          btn.innerHTML = e.time + "<small style='font-weight:400;opacity:.7'>" + left + "</small>";
+          btn.addEventListener("click", function () {
+            el.slots.querySelectorAll(".slot").forEach(function (s) { s.classList.remove("sel"); });
+            btn.classList.add("sel");
+            state.time = e.time; el.hidTime.value = e.time;
+          });
+          el.slots.appendChild(btn);
+        });
+      }
+      el.options.hidden = false;
+      recalcPrice();
+      el.options.scrollIntoView({ behavior: "smooth", block: "nearest" });
     });
-  });
-  if (privateChk) privateChk.addEventListener("change", recalcTotal);
+  }
 
-  // ---- Language change re-reads availability for that language
-  if (langSel) langSel.addEventListener("change", function () {
-    selectedISO = ""; selectedTime = ""; dateHidden.value = ""; timeHidden.value = "";
-    calSelected.textContent = ""; if (contactBox) contactBox.hidden = true;
-    renderSlots(); renderCalendar();
-  });
+  /* ---- Private tick -------------------------------------- */
+  el.priv.addEventListener("change", function () { state.isPrivate = el.priv.checked; recalcPrice(); });
 
-  // ---- Month nav ---------------------------------------------
-  calPrev.addEventListener("click", function () { if (calPrev.disabled) return; viewMonth--; if (viewMonth < 0) { viewMonth = 11; viewYear--; } resetSel(); renderCalendar(); });
-  calNext.addEventListener("click", function () { viewMonth++; if (viewMonth > 11) { viewMonth = 0; viewYear++; } resetSel(); renderCalendar(); });
-  function resetSel() { selectedISO = ""; selectedTime = ""; dateHidden.value = ""; timeHidden.value = ""; calSelected.textContent = ""; if (contactBox) contactBox.hidden = true; renderSlots(); }
+  /* ---- Continue / submit --------------------------------- */
+  function setMsg(text, ok) { el.msg.textContent = text; el.msg.className = "book-msg " + (ok ? "ok" : "err"); }
 
-  // ---- Submit (reveal contact → POST request) ----------------
   form.addEventListener("submit", function (e) {
     e.preventDefault();
-    if (msgEl) { msgEl.textContent = ""; msgEl.className = "book-msg"; }
-    if (!selectedISO || !selectedTime) { if (msgEl) { msgEl.textContent = t.need; msgEl.className = "book-msg err"; } return; }
+    if (!state.date) { setMsg("Please choose a date first.", false); return; }
+    if (!state.time) { setMsg("Please choose a start time.", false); return; }
 
-    var data = new FormData(form);
-    data.set("language", selectedLanguage());
-    data.set("guests", String(guests()));
-    data.set("adults", String(adults()));
-    data.set("children", String(children()));
-    data.set("tour_date", selectedISO);
-    data.set("tour_time", selectedTime);
-    data.set("private", privateChk && privateChk.checked ? "yes" : "no");
-    data.set("tour", "Barcelona 3-in-1");
-    data.set("consent", "yes");
-    var phone = String(data.get("phone") || ""); data.set("phone", phone.replace(/\s+/g, ""));
+    // First Continue click: reveal contact fields
+    if (el.contact.hidden) {
+      el.contact.hidden = false;
+      el.continue.textContent = "Request to book";
+      setMsg("", true);
+      el.contact.querySelector("input").focus();
+      return;
+    }
 
-    submitBtn.disabled = true; submitBtn.textContent = t.sending;
-    fetch(ENDPOINT, { method: "POST", body: data, mode: "no-cors" })
+    // Second click: validate + send
+    var name = form.name.value.trim();
+    var email = form.email.value.trim();
+    var phone = form.phone.value.trim();
+    if (!name || !email || !phone) { setMsg("Please fill in your name, email and phone.", false); return; }
+
+    el.continue.disabled = true;
+    setMsg("Sending your request…", true);
+
+    var fd = new FormData();
+    fd.append("mode", "booking");
+    fd.append("date", state.date);
+    fd.append("time", state.time);
+    fd.append("language", state.language);
+    fd.append("adults", state.adults);
+    fd.append("children", state.children);
+    fd.append("private", state.isPrivate ? "yes" : "no");
+    fd.append("name", name);
+    fd.append("email", email);
+    fd.append("phone", phone);
+
+    fetch(ENDPOINT, { method: "POST", body: fd, mode: "no-cors" })
       .then(function () {
-        if (msgEl) { msgEl.textContent = t.ok; msgEl.className = "book-msg ok"; }
-        form.reset(); adultCount.textContent = "1"; childCount.textContent = "0";
-        selectedISO = ""; selectedTime = ""; dateHidden.value = ""; timeHidden.value = "";
-        calSelected.textContent = ""; if (contactBox) contactBox.hidden = true;
-        recalcTotal(); renderSlots(); renderCalendar();
+        form.querySelector(".book-price").style.display = "none";
+        el.continue.style.display = "none";
+        el.contact.hidden = true;
+        setMsg("✓ Request sent! We'll confirm your " + prettyDate(state.date) + " tour by email shortly.", true);
       })
-      .catch(function () { if (msgEl) { msgEl.textContent = t.err; msgEl.className = "book-msg err"; } })
-      .finally(function () { submitBtn.disabled = false; submitBtn.textContent = t.book; });
+      .catch(function () {
+        el.continue.disabled = false;
+        setMsg("Something went wrong. Please email info@rootsandroadsbcn.com and we'll help.", false);
+      });
   });
 
-  // ---- Init --------------------------------------------------
-  recalcTotal();
-  renderSlots();
-  // Load availability only as the panel approaches view (the call takes a moment).
-  var started = false;
-  function start() { if (started) return; started = true; renderCalendar(); }
-  if ("IntersectionObserver" in window) {
-    var obs = new IntersectionObserver(function (es, o) { if (es.some(function (x) { return x.isIntersecting; })) { o.disconnect(); start(); } }, { rootMargin: "600px 0px" });
-    obs.observe(form);
-  } else { start(); }
+  /* ---- Init ---------------------------------------------- */
+  (function init() {
+    var now = new Date();
+    state.viewY = now.getFullYear(); state.viewM = now.getMonth();
+    state.language = el.language.value || "English";
+    setStepperDisabled();
+    recalcPrice();
+  })();
 })();

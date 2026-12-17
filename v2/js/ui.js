@@ -2,22 +2,16 @@
    Roots & Roads V2 — shared UI behaviour
    - Home: reveal the sticky top bar once the hero nav scrolls away
    - Mobile nav toggle
-   - Lightbox (click any gallery image to view full screen)
-   - Reviews carousel arrows (tour page)
+   - Expanded, scrollable gallery lightbox (click any image to browse all)
+   - Reviews carousel arrows (forwards + backwards)
    ============================================================ */
 (function () {
   "use strict";
 
   /* ---- Sticky top bar reveal (home only) ------------------- */
-  // The home page shows its navigation at the bottom of the navy hero.
-  // A fixed navy bar (.topbar--auto) stays hidden until the hero nav
-  // scrolls out of view, then slides down and stays pinned.
   var autoBar = document.querySelector(".topbar--auto");
   var heroNav = document.getElementById("hero-nav");
   if (autoBar && heroNav && "IntersectionObserver" in window) {
-    // Reveal the bar only once the hero nav has scrolled ABOVE the viewport
-    // top (top < 0). While the hero nav is still on screen or below the fold
-    // (top >= 0), keep the bar hidden.
     var barObserver = new IntersectionObserver(function (entries) {
       entries.forEach(function (e) {
         autoBar.classList.toggle("is-visible", e.boundingClientRect.top < 0);
@@ -37,38 +31,70 @@
     });
   });
 
-  /* ---- Lightbox -------------------------------------------- */
-  // Any image tagged data-lightbox opens full screen on click.
+  /* ---- Expanded gallery lightbox --------------------------- */
+  // Every image tagged [data-lightbox] on the page joins one browsable
+  // gallery. Images inside a hidden [data-gallery-pool] are NOT shown in
+  // the preview but DO appear in the expanded gallery (add more there).
   var lb = document.getElementById("lightbox");
   if (lb) {
-    var lbImg = lb.querySelector("img");
+    var lbImg = lb.querySelector(".lightbox-main img");
+    var lbThumbs = lb.querySelector(".lightbox-thumbs");
     var lbClose = lb.querySelector(".lightbox-close");
+    var lbPrev = lb.querySelector(".lb-prev");
+    var lbNext = lb.querySelector(".lb-next");
 
-    function openLightbox(src, alt) {
-      lbImg.src = src;
-      lbImg.alt = alt || "";
+    // Build the image list (previews first, then pool extras), de-duped.
+    var nodes = Array.prototype.slice.call(document.querySelectorAll("[data-lightbox]"));
+    var seen = {};
+    var imgs = [];
+    nodes.forEach(function (n) {
+      var src = n.getAttribute("data-full") || n.getAttribute("src");
+      if (!src || seen[src]) return;
+      seen[src] = true;
+      imgs.push({ src: src, alt: n.getAttribute("alt") || "" });
+    });
+    var idx = 0;
+
+    // Thumb strip
+    if (lbThumbs && imgs.length > 1) {
+      imgs.forEach(function (im, i) {
+        var t = document.createElement("img");
+        t.src = im.src; t.alt = "";
+        t.addEventListener("click", function () { show(i); });
+        lbThumbs.appendChild(t);
+      });
+    }
+
+    function show(i) {
+      idx = (i + imgs.length) % imgs.length;
+      lbImg.src = imgs[idx].src;
+      lbImg.alt = imgs[idx].alt;
+      if (lbThumbs) lbThumbs.querySelectorAll("img").forEach(function (t, j) { t.classList.toggle("active", j === idx); });
+    }
+    function open(src) {
+      var i = imgs.findIndex(function (im) { return im.src === src; });
+      show(i < 0 ? 0 : i);
       lb.classList.add("open");
       document.body.style.overflow = "hidden";
     }
-    function closeLightbox() {
-      lb.classList.remove("open");
-      lbImg.src = "";
-      document.body.style.overflow = "";
-    }
+    function close() { lb.classList.remove("open"); lbImg.src = ""; document.body.style.overflow = ""; }
 
-    document.querySelectorAll("[data-lightbox]").forEach(function (img) {
-      img.addEventListener("click", function () {
-        openLightbox(img.getAttribute("data-full") || img.src, img.alt);
-      });
+    nodes.forEach(function (n) {
+      n.addEventListener("click", function () { open(n.getAttribute("data-full") || n.getAttribute("src")); });
     });
-    lbClose.addEventListener("click", closeLightbox);
-    lb.addEventListener("click", function (e) { if (e.target === lb) closeLightbox(); });
+    if (lbPrev) lbPrev.addEventListener("click", function () { show(idx - 1); });
+    if (lbNext) lbNext.addEventListener("click", function () { show(idx + 1); });
+    lbClose.addEventListener("click", close);
+    lb.addEventListener("click", function (e) { if (e.target === lb || e.target.classList.contains("lightbox-main")) close(); });
     document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape" && lb.classList.contains("open")) closeLightbox();
+      if (!lb.classList.contains("open")) return;
+      if (e.key === "Escape") close();
+      if (e.key === "ArrowLeft") show(idx - 1);
+      if (e.key === "ArrowRight") show(idx + 1);
     });
   }
 
-  /* ---- Reviews carousel arrows (tour page) ----------------- */
+  /* ---- Reviews carousel arrows (forwards + backwards) ------- */
   var track = document.querySelector(".reviews-track");
   var prev = document.querySelector(".reviews-arrow-left");
   var next = document.querySelector(".reviews-arrow-right");

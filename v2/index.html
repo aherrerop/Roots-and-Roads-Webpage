@@ -33,31 +33,32 @@
     </div>
   </header>
 
-  <!-- HERO: branding + photo; the navigation sits at the hero's bottom -->
+  <!-- HERO: branding left + sharp-cornered photo right; nav row at the base -->
   <section class="hero">
-    <div class="container hero-grid">
-      <div class="hero-left">
-        <p class="hero-kicker">Discover Barcelona with</p>
-        <h1 class="hero-title">Roots &amp;<br />Roads</h1>
-        <p class="hero-tagline">Trace the past, explore the present</p>
-        <div class="hero-cta"><a class="btn btn-cream" href="/v2/tour/">3-in-1 Tour</a></div>
-        <div class="hero-nav" id="hero-nav">
-          <ul class="nav-links">
-            <li><a href="/v2/" class="active">Home</a></li>
-            <li><a href="/v2/tour/">3-in-1 Tour</a></li>
-            <li><a href="/v2/contact/">Contact</a></li>
-          </ul>
-          <nav class="nav-lang" aria-label="Language">
-            <a href="/v2/" class="active">EN</a>
-            <a href="/v2/es/">ES</a>
-            <a href="/v2/fr/">FR</a>
-            <a href="/v2/de/">DE</a>
-            <a href="/v2/it/">IT</a>
-          </nav>
+    <div class="container">
+      <div class="hero-grid">
+        <div class="hero-left">
+          <p class="hero-kicker">Discover Barcelona with</p>
+          <h1 class="hero-title">Roots &amp;<br />Roads</h1>
+          <p class="hero-tagline">Trace the past, explore the present</p>
+        </div>
+        <div class="hero-photo">
+          <img src="/images/revamp/hero_portrait.webp" alt="The Sagrada Família basilica glowing at sunset in Barcelona" />
         </div>
       </div>
-      <div class="hero-photo">
-        <img src="/images/revamp/hero_portrait.webp" alt="The Sagrada Família basilica glowing at sunset in Barcelona" />
+      <div class="hero-nav" id="hero-nav">
+        <ul class="nav-links">
+          <li><a href="/v2/" class="active">Home</a></li>
+          <li><a href="/v2/tour/">3-in-1 Tour</a></li>
+          <li><a href="/v2/contact/">Contact</a></li>
+        </ul>
+        <nav class="nav-lang" aria-label="Language">
+          <a href="/v2/" class="active">EN</a>
+          <a href="/v2/es/">ES</a>
+          <a href="/v2/fr/">FR</a>
+          <a href="/v2/de/">DE</a>
+          <a href="/v2/it/">IT</a>
+        </nav>
       </div>
     </div>
   </section>
@@ -108,10 +109,10 @@
     </div>
     <div class="footer-bar">
       <div class="container">
-        <p class="footer-contact">Contact us at: <a href="mailto:rootsandroadstours@gmail.com">rootsandroadstours@gmail.com</a></p>
+        <p class="footer-contact">Contact us at: <a href="mailto:info@rootsandroadsbcn.com">info@rootsandroadsbcn.com</a></p>
         <div class="footer-socials">
           <a href="https://www.instagram.com/rootsandroadsbcn/" target="_blank" rel="noopener" aria-label="Instagram"><img src="/images/instagramIcon_v1.svg" alt="" /></a>
-          <a href="https://wa.me/34000000000" target="_blank" rel="noopener" aria-label="WhatsApp"><img src="/images/whatsappIcon_v1.svg" alt="" /></a>
+          <a href="https://wa.me/34934520142" target="_blank" rel="noopener" aria-label="WhatsApp"><img src="/images/whatsappIcon_v1.svg" alt="" /></a>
           <a href="https://www.tiktok.com/@rootsandroadsbcn" target="_blank" rel="noopener" aria-label="TikTok"><img src="/images/tiktokIcon_v1.svg" alt="" /></a>
           <a href="https://www.facebook.com/rootsandroadsbcn" target="_blank" rel="noopener" aria-label="Facebook"><img src="/images/facebookIcon_v1.svg" alt="" /></a>
         </div>
@@ -123,10 +124,15 @@
     </div>
   </footer>
 
-  <!-- Lightbox -->
+  <!-- Lightbox (expanded, scrollable gallery) -->
   <div class="lightbox" id="lightbox" aria-hidden="true">
     <button class="lightbox-close" aria-label="Close">&times;</button>
-    <img src="" alt="" />
+    <div class="lightbox-main">
+      <button class="lb-nav lb-prev" aria-label="Previous">&lsaquo;</button>
+      <img src="" alt="" />
+      <button class="lb-nav lb-next" aria-label="Next">&rsaquo;</button>
+    </div>
+    <div class="lightbox-thumbs"></div>
   </div>
 
   <script src="/v2/js/ui.js" defer></script>
