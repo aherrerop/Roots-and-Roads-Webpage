@@ -4052,6 +4052,44 @@ function rebuildPortalFeed_() {
     if (haveBooking[shiftKeyOf(sr)]) return;           // a real booking now covers this shift
     rows.push(sr);
   });
+
+  // Keep a staffed tour alive after its LAST guest cancels.
+  // A manager assigns a guide to a day/time/language whether or not there are
+  // guests, so the assignment must outlive the bookings it was made alongside.
+  // The grid is the authority; its guide is mirrored onto the feed's Guide column
+  // (O), so the pre-rebuild rows we snapshotted at the top still carry it even
+  // though the cancelled booking's language-tab row is already gone. For any
+  // regular/SF shift that HAD a guide but now has NO booking and NO carried
+  // placeholder, re-emit a 0-person 'shift' placeholder with that guide — exactly
+  // how a bare (never-booked) assignment is shown — so the empty-but-staffed tour
+  // survives. PRIVATE tours are intentionally excluded: a private card appears
+  // only when a private booking exists. An unassigned (cleared) shift carries no
+  // guide here, so it is left to disappear, which is correct.
+  const assignedPlaceholder = {};                       // shiftKey -> a ready Type='shift' row
+  oldRows.forEach(r => {
+    if (/privat/i.test(String(r[10] || ''))) return;    // private shows only when booked
+    const guide = String(r[14] || '').trim();           // O = the mirrored grid assignment
+    if (!guide) return;                                 // unassigned/cleared -> let it vanish
+    const d = normalizeDate_(r[0]); if (!d) return;
+    const ms = stripTime_(d).getTime();
+    if (ms < minMs || ms > maxMs) return;               // outside the feed window
+    const isSf = bookingIsSfExtSource_(String(r[7] || ''));   // H = Source
+    // Same 16-col shape Control uses for a bare-assignment placeholder: an SF
+    // placeholder carries a GYG-SF source so the portal files it under SF; a
+    // regular one carries none.
+    assignedPlaceholder[shiftKeyOf(r)] = [
+      dateKey_(d), normalizeTime_(r[1]), String(r[2] || ''),
+      '', '', 0, 0, (isSf ? RNR.SOURCE.SF_EXT : ''), 0, '', '', '', '', '', guide, 'shift'
+    ];
+  });
+  // Don't double a shift the real bookings (above) or a carried placeholder already show.
+  const haveShiftRow = {};
+  rows.forEach(r => { if (String(r[15] || '').trim().toLowerCase() === 'shift') haveShiftRow[shiftKeyOf(r)] = true; });
+  Object.keys(assignedPlaceholder).forEach(k => {
+    if (haveBooking[k] || haveShiftRow[k]) return;
+    rows.push(assignedPlaceholder[k]);
+  });
+
   rows.sort((a, b) => (a[0] + a[1]).localeCompare(b[0] + b[1]));
 
   // 3. Write header (once, or when it grew) + rows. Check both the first and the

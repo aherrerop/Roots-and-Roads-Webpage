@@ -1053,6 +1053,52 @@ console.log('--- Portal Feed rebuild (one read-optimised tab, preserves check-in
   check('a booking with no prior guide has a blank Guide col', p&&(p[14]===''||p[14]==null), p&&p[14]);
 })();
 
+// REGRESSION (real incident, 2026-12-17): when every guest cancels and a tour
+// goes empty, the manager's guide must NOT be lost — "managers assign a guide to
+// a day/time/language whether or not there are guests." The grid stays the
+// authority; its guide is mirrored onto the feed (col O). At rebuild time the
+// cancelled booking is already gone from the language tabs, but the pre-rebuild
+// feed row still carries the guide, so the rebuild must re-anchor it as a
+// 0-person 'shift' placeholder. Guards: an UNASSIGNED emptied shift must still
+// vanish, a PRIVATE one must vanish (shows only when booked), and a still-booked
+// assigned shift must NOT be duplicated into a placeholder.
+console.log('--- Portal Feed rebuild: a manager assignment OUTLIVES its last cancelled guest ---');
+(function(){
+  const ss=new __mock.MockSS('booking-assign-survives'); SpreadsheetApp._active=ss;
+  const mk=n=>{ const s=ss.insertSheet(n); s.getRange(1,1,1,RNR.ACTIVE_HEADERS.length).setValues([RNR.ACTIVE_HEADERS]);
+    s.getRange(1,5,1,1).setNumberFormat('@'); s.getRange(1,8,1,1).setNumberFormat('@'); return s; };
+  const en=mk('English Tours');
+  const day=o=>{ const d=new Date(); d.setDate(d.getDate()+o); return d; };
+  const dk=dateKey_(day(2));
+  // Language tabs hold ONLY the still-booked 10:00 tour. The 11:00 (assigned
+  // Carlos), 17:00 (unassigned) and 15:00 private tours have NO booking left —
+  // every guest cancelled, so their rows are gone from the tabs.
+  en.getRange(2,5,1,1).setNumberFormat('@'); en.getRange(2,8,1,1).setNumberFormat('@');
+  en.getRange(2,1,1,9).setValues([['Still','+34600',2,day(2),'10:00 AM','GetYourGuide',30,'GYGSTILL','']]);
+  // The PRE-rebuild feed still shows those cancelled bookings with their mirrored
+  // guide in col O — exactly the state at the moment the rebuild runs.
+  const feed=ss.insertSheet('Portal Feed');
+  feed.getRange(1,1,1,RNR.PORTAL_FEED_HEADERS.length).setValues([RNR.PORTAL_FEED_HEADERS]);
+  feed.getRange(2,2,4,1).setNumberFormat('@'); feed.getRange(2,10,4,1).setNumberFormat('@');
+  feed.getRange(2,1,4,16).setValues([
+    [dk,'10:00 AM','English','Still','',2,0,'GetYourGuide',30,'GYGSTILL','','','','','Lenja','booking'],   // still booked
+    [dk,'11:00 AM','English','Jane','',3,0,'GetYourGuide',30,'GYGCANC','','','','','Carlos','booking'],    // cancelled + assigned
+    [dk,'5:00 PM','English','Bob','',2,0,'GetYourGuide',30,'GYGUNAS','','','','','','booking'],            // cancelled + UNassigned
+    [dk,'3:00 PM','English','Pv','',4,0,'GetYourGuide',0,'GYGPRIV','Private','','','','Albert','booking']  // cancelled + private + assigned
+  ]);
+
+  rebuildPortalFeed_();
+  const fv=feed.getRange(2,1,feed.getLastRow()-1,16).getValues();
+  const shiftRows=fv.filter(r=>String(r[15]).toLowerCase()==='shift');
+  check('the still-booked tour + the rescued assignment survive — nothing else', fv.length===2, fv.map(r=>[r[1],r[15]]));
+  check('exactly ONE assignment survived as a 0-guest placeholder', shiftRows.length===1 && Number(shiftRows[0][5])===0, shiftRows);
+  check('the survivor keeps the manager-assigned guide (Carlos) + English', shiftRows.length===1 && String(shiftRows[0][14])==='Carlos' && String(shiftRows[0][2])==='English', shiftRows[0]);
+  check('an UNASSIGNED emptied shift does NOT linger', !shiftRows.some(r=>String(r[14])===''), shiftRows.map(r=>r[14]));
+  check('a PRIVATE emptied shift does NOT linger (shows only when booked)', !shiftRows.some(r=>String(r[14])==='Albert'), shiftRows.map(r=>r[14]));
+  const still=fv.filter(r=>String(r[9])==='GYGSTILL');
+  check('a still-booked assigned shift stays ONE booking row (guide kept, no stray placeholder)', still.length===1 && String(still[0][15])==='booking' && String(still[0][14])==='Lenja', still);
+})();
+
 // REGRESSION (real incident): Viator names the customer's chosen language in the
 // TOUR GRADE ("Italian Tour" / "Italian-language tour"), while a generic
 // "Tour Language: English - Guide" line lies. The grade MUST win, or an Italian
