@@ -1,0 +1,389 @@
+/* ============================================================
+   Roots & Roads — revamp stylesheet (DRAFT)
+   Shared across the new Home, 3-in-1 Tour and Contact pages.
+   Kept separate from main_css.css so the current live site and
+   the guide portal are untouched.
+   ============================================================ */
+
+/* ---- Brand display font: Fredoka, already self-hosted locally ---- */
+@font-face {
+  font-family: "Fredoka";
+  src: url("../fonts/fredoka-latin.woff2") format("woff2");
+  font-weight: 300 700;
+  font-display: swap;
+}
+
+/* ---- Design tokens: colours sampled from the Canva mockup ---- */
+:root {
+  --navy: #0e3a5b;          /* header, headings, primary UI */
+  --navy-dark: #0b2c44;     /* footer contact bar */
+  --cream: #fbf8f2;         /* page background */
+  --tan: #ece0cd;           /* booking card background */
+  --gold: #e3a43a;          /* review stars + small accents */
+  --text: #26323c;          /* body copy */
+  --muted: #6a7682;         /* secondary copy */
+  --line: #e4ddcf;          /* hairline dividers on cream */
+  --white: #ffffff;
+  --radius: 18px;           /* rounded cards/photos in the design */
+  --radius-sm: 12px;
+  --maxw: 1160px;           /* content column width */
+  --font-display: "Fredoka", "Segoe UI", system-ui, sans-serif;
+  --font-serif: "Lora", Georgia, "Times New Roman", serif;
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+/* ---- Reset ---- */
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--cream);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 17px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+}
+img { max-width: 100%; display: block; }
+a { color: inherit; }
+
+/* ---- Shared layout helpers ---- */
+.container { width: 100%; max-width: var(--maxw); margin: 0 auto; padding: 0 22px; }
+.section { padding: 56px 0; }
+.eyebrow {                     /* the letter-spaced uppercase labels */
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--navy);
+  font-size: .82rem;
+  margin: 0 0 18px;
+}
+.serif-head {                  /* italic serif section headings */
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 600;
+  color: var(--navy);
+  line-height: 1.15;
+  margin: 0 0 18px;
+  font-size: clamp(1.7rem, 3.5vw, 2.6rem);
+}
+
+/* ---- Buttons ---- */
+.btn {
+  display: inline-block;
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: .02em;
+  border-radius: 999px;
+  padding: 13px 28px;
+  text-decoration: none;
+  cursor: pointer;
+  border: 2px solid var(--navy);
+  transition: transform .12s ease, background .2s ease, color .2s ease;
+}
+.btn:hover { transform: translateY(-2px); }
+.btn-primary { background: var(--navy); color: var(--cream); }
+.btn-primary:hover { background: #0b304b; }
+.btn-ghost { background: transparent; color: var(--navy); }
+.btn-ghost:hover { background: var(--navy); color: var(--cream); }
+
+/* ============================================================
+   HEADER / NАV  (navy band, sticky)
+   ============================================================ */
+.site-header {
+  position: sticky; top: 0; z-index: 50;
+  background: var(--navy);
+  color: var(--cream);
+}
+.nav {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 18px;
+  min-height: 72px;
+}
+.brand {
+  display: flex; align-items: center; gap: 10px;
+  text-decoration: none; color: var(--cream);
+}
+.brand .globe { width: 38px; height: 38px; }
+.brand .wordmark {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.35rem;
+  letter-spacing: .01em;
+  white-space: nowrap;
+}
+.nav-links {
+  display: flex; align-items: center; gap: 34px;
+  list-style: none; margin: 0; padding: 0;
+}
+.nav-links a {
+  font-family: var(--font-display);
+  font-weight: 500;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  font-size: .82rem;
+  color: var(--cream);
+  text-decoration: none;
+  padding: 6px 2px;
+  opacity: .9;
+  border-bottom: 2px solid transparent;
+}
+.nav-links a:hover { opacity: 1; }
+.nav-links a.active { opacity: 1; border-bottom-color: var(--cream); }
+
+/* Mobile nav toggle */
+.nav-toggle {
+  display: none;
+  background: none; border: 0; cursor: pointer;
+  width: 42px; height: 42px; padding: 9px;
+  color: var(--cream);
+}
+.nav-toggle span { display: block; height: 2px; background: currentColor; margin: 5px 0; border-radius: 2px; }
+
+@media (max-width: 760px) {
+  .nav-toggle { display: block; }
+  .nav-links {
+    position: absolute; top: 72px; left: 0; right: 0;
+    flex-direction: column; gap: 0;
+    background: var(--navy);
+    max-height: 0; overflow: hidden;
+    transition: max-height .25s ease;
+  }
+  .nav-links.open { max-height: 320px; padding: 8px 0 16px; }
+  .nav-links li { width: 100%; }
+  .nav-links a { display: block; padding: 14px 24px; border-bottom: 0; }
+}
+
+/* ============================================================
+   HOME — hero
+   ============================================================ */
+.hero {
+  background: var(--navy); color: var(--cream);
+  padding: 10px 0 64px;
+}
+.hero-grid {
+  display: grid; grid-template-columns: 1.1fr .9fr; gap: 40px; align-items: center;
+}
+.hero-kicker {
+  font-family: var(--font-display);
+  letter-spacing: .14em; text-transform: uppercase;
+  font-size: .9rem; opacity: .85; margin: 0 0 8px;
+}
+.hero-title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(2.6rem, 6vw, 4.3rem);
+  line-height: .98; margin: 0 0 18px;
+}
+.hero-tagline {
+  font-family: var(--font-serif); font-style: italic;
+  font-size: clamp(1rem, 2.2vw, 1.3rem); opacity: .9; margin: 0 0 28px;
+}
+.hero-photo {
+  border-radius: var(--radius);
+  overflow: hidden;
+  aspect-ratio: 4 / 3;
+  box-shadow: 0 18px 50px rgba(0,0,0,.35);
+}
+.hero-photo img { width: 100%; height: 100%; object-fit: cover; }
+
+/* Big banner image below the hero */
+.banner {
+  margin: -36px auto 0;
+  max-width: var(--maxw);
+  padding: 0 22px;
+}
+.banner img {
+  width: 100%; border-radius: var(--radius);
+  aspect-ratio: 16 / 7; object-fit: cover;
+  box-shadow: 0 16px 40px rgba(14,58,91,.18);
+}
+
+/* Trio of rounded image cards */
+.card-trio {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px;
+  margin-top: 30px;
+}
+.photo-card {
+  border-radius: var(--radius); overflow: hidden;
+  aspect-ratio: 1 / 1; position: relative;
+  box-shadow: 0 10px 26px rgba(14,58,91,.12);
+}
+.photo-card img { width: 100%; height: 100%; object-fit: cover; transition: transform .4s ease; }
+.photo-card:hover img { transform: scale(1.05); }
+.photo-card .cap {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  padding: 14px 16px; color: #fff;
+  font-family: var(--font-display); font-weight: 500; letter-spacing: .04em;
+  background: linear-gradient(to top, rgba(10,34,52,.8), transparent);
+}
+
+/* Intro text block */
+.intro { text-align: center; max-width: 760px; margin: 0 auto; }
+.intro p { color: var(--text); margin: 0 0 16px; }
+
+/* ============================================================
+   Review cards
+   ============================================================ */
+.reviews-grid {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px;
+}
+.review-card {
+  background: var(--white); border: 1px solid var(--line);
+  border-radius: var(--radius-sm); padding: 22px;
+  box-shadow: 0 8px 20px rgba(14,58,91,.06);
+}
+.review-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.review-avatar {
+  width: 42px; height: 42px; border-radius: 50%;
+  background: var(--tan); color: var(--navy);
+  display: grid; place-items: center;
+  font-family: var(--font-display); font-weight: 600;
+}
+.review-name { font-weight: 600; color: var(--navy); line-height: 1.1; }
+.review-meta { font-size: .8rem; color: var(--muted); }
+.stars { color: var(--gold); letter-spacing: 2px; font-size: .95rem; }
+.review-card p { margin: 10px 0 0; color: var(--text); font-size: .96rem; }
+
+/* ============================================================
+   FOOTER
+   ============================================================ */
+.footer-band {
+  position: relative; color: #fff; text-align: center;
+  padding: 72px 20px;
+  background: var(--navy);
+  overflow: hidden;
+}
+.footer-band::before {               /* subtle octagon-grid texture */
+  content: ""; position: absolute; inset: 0;
+  background: url("../images/revamp/footer_pattern.png") center/520px repeat;
+  opacity: .5;
+}
+.footer-script { position: relative; width: min(420px, 78%); margin: 0 auto; filter: drop-shadow(0 4px 14px rgba(0,0,0,.4)); }
+.footer-bar {
+  background: var(--navy-dark); color: var(--cream);
+  padding: 18px 0;
+}
+.footer-bar .container {
+  display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap;
+}
+.footer-contact { font-size: .92rem; }
+.footer-contact a { color: var(--cream); }
+.footer-socials { display: flex; align-items: center; gap: 16px; }
+.footer-socials a { display: inline-flex; }
+.footer-socials img { width: 22px; height: 22px; filter: brightness(0) invert(1); opacity: .9; }
+.footer-socials a:hover img { opacity: 1; }
+.footer-portal {
+  font-family: var(--font-display); font-weight: 500;
+  letter-spacing: .06em; text-decoration: none; color: var(--cream);
+  font-size: .85rem; opacity: .85;
+}
+.footer-portal:hover { opacity: 1; }
+.footer-logo { width: 46px; height: 46px; }
+
+/* ============================================================
+   TOUR PAGE
+   ============================================================ */
+.tour-title {
+  font-family: var(--font-display); font-weight: 700;
+  color: var(--navy); font-size: clamp(1.8rem, 4vw, 2.8rem);
+  margin: 0 0 26px; line-height: 1.05;
+}
+.tour-grid { display: grid; grid-template-columns: 1.4fr .9fr; gap: 34px; align-items: start; }
+.tour-gallery-main {
+  border-radius: var(--radius); overflow: hidden; aspect-ratio: 3 / 2;
+  box-shadow: 0 12px 30px rgba(14,58,91,.14);
+}
+.tour-gallery-main img { width: 100%; height: 100%; object-fit: cover; }
+.tour-thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 14px; }
+.tour-thumbs .photo-card { box-shadow: 0 6px 16px rgba(14,58,91,.12); }
+
+/* Booking card (visual placeholder — Stripe wired later) */
+.booking-card {
+  background: var(--tan); border-radius: var(--radius);
+  padding: 26px 24px 28px; position: sticky; top: 92px;
+  box-shadow: 0 14px 34px rgba(14,58,91,.12);
+}
+.booking-card h3 {
+  font-family: var(--font-serif); font-style: italic; font-weight: 600;
+  color: var(--navy); text-align: center; font-size: 1.5rem; margin: 0 0 20px;
+}
+.booking-field {
+  display: flex; align-items: center; gap: 12px;
+  background: var(--white); border-radius: 999px;
+  padding: 12px 18px; margin-bottom: 12px;
+  color: var(--navy); font-weight: 500;
+}
+.booking-field .label { flex: 1; }
+.booking-field .val { font-family: var(--font-display); font-weight: 600; }
+.booking-field select {
+  border: 0; background: transparent; font: inherit; color: var(--navy);
+  flex: 1; outline: none; cursor: pointer;
+}
+.booking-cal {
+  background: var(--white); border-radius: var(--radius-sm);
+  padding: 14px; margin: 6px 0 18px;
+}
+.booking-cal table { width: 100%; border-collapse: collapse; text-align: center; }
+.booking-cal td, .booking-cal th { padding: 6px 0; font-size: .85rem; color: var(--navy); }
+.booking-cal th { color: var(--muted); font-weight: 600; }
+.booking-cal td { border-radius: 8px; cursor: pointer; }
+.booking-cal td:hover { background: var(--tan); }
+.booking-note { text-align: center; font-size: .78rem; color: var(--muted); margin: 10px 0 0; }
+.booking-card .btn { width: 100%; text-align: center; }
+
+/* Tour sub-sections */
+.tour-lead { font-family: var(--font-serif); font-style: italic; color: var(--navy); font-size: 1.15rem; max-width: 720px; }
+.highlights { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 40px; max-width: 620px; }
+.highlights li {
+  list-style: none; font-family: var(--font-display); font-weight: 600;
+  color: var(--navy); padding: 10px 0; border-bottom: 1px solid var(--line);
+}
+.highlights { margin: 0; padding: 0; }
+
+/* The route list */
+.route { list-style: none; margin: 0; padding: 0; max-width: 640px; }
+.route li { display: flex; gap: 14px; padding: 9px 0; align-items: baseline; }
+.route .num {
+  font-family: var(--font-display); font-weight: 700; color: var(--navy);
+  min-width: 26px;
+}
+.route .stop { font-weight: 600; color: var(--navy); }
+.route .dur { color: var(--muted); font-size: .9rem; }
+.route .transit { color: var(--muted); font-style: italic; }
+.route .pin { color: #d1543b; }
+
+/* Good to know icon grid */
+.gtk { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 40px; max-width: 640px; }
+.gtk div {
+  display: flex; align-items: center; gap: 12px;
+  font-family: var(--font-display); font-weight: 600; color: var(--navy);
+}
+.gtk .ic { font-size: 1.4rem; }
+
+/* ============================================================
+   CONTACT PAGE
+   ============================================================ */
+.contact-wrap { max-width: 760px; }
+.contact-wrap p.lead { color: var(--text); font-size: 1.1rem; margin: 0 0 30px; }
+.contact-list { display: grid; gap: 16px; }
+.contact-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; }
+.contact-row .k { font-family: var(--font-display); font-weight: 600; color: var(--navy); min-width: 120px; }
+.contact-row a { color: var(--navy); }
+
+/* ============================================================
+   Responsive
+   ============================================================ */
+@media (max-width: 900px) {
+  .hero-grid { grid-template-columns: 1fr; }
+  .hero-photo { aspect-ratio: 16/10; }
+  .tour-grid { grid-template-columns: 1fr; }
+  .booking-card { position: static; }
+  .reviews-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 680px) {
+  .card-trio { grid-template-columns: 1fr; }
+  .highlights, .gtk { grid-template-columns: 1fr; }
+  .section { padding: 40px 0; }
+}

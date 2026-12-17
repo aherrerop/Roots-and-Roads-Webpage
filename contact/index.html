@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Contact — Roots &amp; Roads Barcelona</title>
+  <meta name="description" content="Questions about the tour, a private group or a proposal? Write to us and a local from our team will get back to you.">
+  <meta property="og:title" content="Contact — Roots &amp; Roads Barcelona">
+  <meta property="og:image" content="https://rootsandroadsbcn.com/images/sf_8.webp">
+  <link rel="icon" type="image/png" sizes="64x64" href="../images/blackWhite_Logo_v2.png">
+  <link rel="apple-touch-icon" href="../images/blackWhite_Logo_v2.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..600;1,400..600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/revamp.css">
+</head>
+<body>
+
+  <!-- ============ HEADER ============ -->
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="/">
+        <img class="globe" src="../images/Logo_v2.svg" alt="" aria-hidden="true">
+        <span class="wordmark">Roots &amp; Roads</span>
+      </a>
+      <button class="nav-toggle" aria-label="Menu" aria-expanded="false"><span></span><span></span><span></span></button>
+      <ul class="nav-links" id="navmenu">
+        <li><a href="/">Home</a></li>
+        <li><a href="/tour/">3-in-1 Tour</a></li>
+        <li><a class="active" href="/contact/">Contact</a></li>
+      </ul>
+    </div>
+  </header>
+
+  <main class="section">
+    <div class="container contact-wrap">
+      <h1 class="serif-head">Get in contact with us</h1>
+      <p class="lead">Questions about the tour, a private group or a proposal on our terrace? Write to us and a local from our team will get back to you.</p>
+
+      <div class="contact-list">
+        <div class="contact-row"><span class="k">Email</span><a href="mailto:info@rootsandroadsbcn.com">info@rootsandroadsbcn.com</a></div>
+        <div class="contact-row"><span class="k">WhatsApp</span><a href="https://wa.me/34934520142">+34 934 52 01 42</a></div>
+        <div class="contact-row"><span class="k">Meeting point</span><span>Av. de Gaudí, in front of Sagrada Família</span></div>
+        <div class="contact-row"><span class="k">Follow us</span>
+          <span><a href="https://www.instagram.com/rootsandroadsbcn/">Instagram</a> · <a href="https://www.tiktok.com/@rootsandroadsbcn">TikTok</a> · <a href="https://www.facebook.com/rootsandroadsbcn">Facebook</a> · <a href="https://www.meetup.com/">Meetup</a></span>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ============ FOOTER ============ -->
+  <footer>
+    <div class="footer-band">
+      <img class="footer-script" src="../images/RootsRoads_Name_Traced_v1.svg" alt="Roots &amp; Roads">
+    </div>
+    <div class="footer-bar">
+      <div class="container">
+        <div class="footer-contact">Contact us at: <a href="mailto:rootsandroadstours@gmail.com">rootsandroadstours@gmail.com</a></div>
+        <nav class="footer-socials" aria-label="Social media">
+          <a href="https://www.instagram.com/rootsandroadsbcn/" aria-label="Instagram"><img src="../images/instagramIcon_v1.svg" alt=""></a>
+          <a href="https://wa.me/34934520142" aria-label="WhatsApp"><img src="../images/whatsappIcon_v1.svg" alt=""></a>
+          <a href="https://www.tiktok.com/@rootsandroadsbcn" aria-label="TikTok"><img src="../images/tiktokIcon_v1.svg" alt=""></a>
+          <a href="https://www.facebook.com/rootsandroadsbcn" aria-label="Facebook"><img src="../images/facebookIcon_v1.svg" alt=""></a>
+        </nav>
+        <a class="footer-portal" href="/guide/">Guide portal</a>
+        <img class="footer-logo" src="../images/Logo_v2.svg" alt="Roots &amp; Roads logo">
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var t = document.querySelector('.nav-toggle'), m = document.getElementById('navmenu');
+      if (t && m) t.addEventListener('click', function () {
+        var open = m.classList.toggle('open');
+        t.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+    })();
+  </script>
+</body>
+</html>
