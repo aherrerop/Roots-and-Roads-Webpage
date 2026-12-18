@@ -75,11 +75,11 @@
   --space-section:  clamp(48px, 7vw, 88px);        /* top/bottom padding of a .section */
 
   /* ============ HERO ============ (Ctrl+F: HERO) */
-  --hero-pad-top:     clamp(32px, 4vw, 58px);      /* navy above the hero content */
-  --hero-photo-h:     clamp(360px, 42vw, 520px);   /* height of the right-hand hero image */
+  --hero-pad-top:     clamp(28px, 3.2vw, 46px);    /* navy above the hero content */
+  --hero-photo-h:     clamp(300px, 34vw, 430px);   /* height of the right-hand hero image */
   --hero-title-gap:   16px;                        /* gap: title -> tagline */
-  --hero-tagline-gap: clamp(44px, 7vw, 120px);     /* gap: tagline -> nav row */
-  --hero-nav-space:   var(--topbar-h);             /* navy margin below nav = banner height */
+  --hero-tagline-gap: 0px;                          /* dormant: hero text is vertically centred now */
+  --hero-nav-space:   clamp(18px, 2.5vw, 34px);    /* navy gap below the photo, before the nav banner */
 
   /* ============ TOP BAR / BANNER ============ */
   --topbar-h:        68px;                         /* sticky nav banner height (all tabs) */
@@ -212,7 +212,7 @@ a { color: inherit; }
   display: grid; grid-template-columns: 1.04fr .96fr;
   gap: clamp(26px, 4vw, 56px); align-items: stretch;
 }
-.hero-left { display: flex; flex-direction: column; justify-content: flex-start; }
+.hero-left { display: flex; flex-direction: column; justify-content: center; }
 .hero-kicker {
   font-family: var(--font-display); font-weight: 500;
   letter-spacing: .22em; text-transform: uppercase;
@@ -231,12 +231,9 @@ a { color: inherit; }
 /* Sharp-cornered photo, fixed height (does not fill to the bottom) */
 .hero-photo { overflow: hidden; height: var(--hero-photo-h); align-self: start; }
 .hero-photo img { width: 100%; height: 100%; object-fit: cover; }
-/* Nav row sits below the grid, full width; navy margin below it */
-.hero-nav {
-  margin-top: var(--hero-tagline-gap);
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 18px 32px; flex-wrap: wrap;
-}
+/* Primary nav: one continuous navy banner that sticks to the top on scroll */
+.hero-nav { position: sticky; top: 0; z-index: 60; background: var(--color-navy); box-shadow: 0 2px 14px rgba(8,24,40,.18); }
+.hero-nav-inner { display: flex; align-items: center; justify-content: space-between; gap: 18px 32px; min-height: var(--topbar-h); flex-wrap: wrap; }
 
 /* ============================================================
    HOME — GALLERY (wide banner + larger square trio) + lightbox
@@ -488,7 +485,6 @@ a { color: inherit; }
   .hero-grid { grid-template-columns: 1fr; gap: 0; }
   .hero-left { order: 1; padding-top: 24px; }
   .hero-photo { order: 0; height: clamp(240px, 56vw, 360px); }
-  .hero-nav { margin-top: 24px; }
   .tour-grid { grid-template-columns: 1fr; }
   .book { position: static; max-width: none; margin: 8px 0 0; }
   .contact-grid { grid-template-columns: 1fr; }
@@ -506,6 +502,6 @@ a { color: inherit; }
   .card-trio { grid-template-columns: 1fr; }
   .tour-thumbs { grid-template-columns: repeat(2, 1fr); }
   .highlights, .gtk, .cf-two { grid-template-columns: 1fr; }
-  .hero-nav { gap: 14px 22px; }
+  .hero-nav-inner { gap: 14px 22px; }
   .review-card { flex-basis: 85%; }
 }
