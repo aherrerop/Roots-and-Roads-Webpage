@@ -14,25 +14,9 @@
 </head>
 <body>
 
-  <!-- HERO: branding left + sharp-cornered photo right -->
-  <section class="hero">
-    <div class="container">
-      <div class="hero-grid">
-        <div class="hero-left">
-          <p class="hero-kicker">Discover Barcelona with</p>
-          <h1 class="hero-title">Roots &amp;<br />Roads</h1>
-          <p class="hero-tagline">Trace the past, explore the present</p>
-        </div>
-        <div class="hero-photo">
-          <img src="/images/revamp/hero_portrait.webp" alt="The Sagrada Família basilica glowing at sunset in Barcelona" />
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- PRIMARY NAV: one continuous navy banner; sticks to the top on scroll (no second banner) -->
-  <nav class="hero-nav" id="hero-nav" aria-label="Primary">
-    <div class="container hero-nav-inner">
+  <!-- Sticky bar: hidden on load, slides in once the hero nav scrolls away -->
+  <header class="topbar topbar--auto">
+    <div class="container nav">
       <ul class="nav-links">
         <li><a href="/v2/" class="active">Home</a></li>
         <li><a href="/v2/tour/">3-in-1 Tour</a></li>
@@ -45,8 +29,39 @@
         <a href="/v2/de/">DE</a>
         <a href="/v2/it/">IT</a>
       </nav>
+      <button class="nav-toggle" aria-label="Menu" aria-expanded="false"><span></span><span></span><span></span></button>
     </div>
-  </nav>
+  </header>
+
+  <!-- HERO: branding left + sharp-cornered photo right; nav row at the base -->
+  <section class="hero">
+    <div class="container">
+      <div class="hero-grid">
+        <div class="hero-left">
+          <p class="hero-kicker">Discover Barcelona with</p>
+          <h1 class="hero-title">Roots &amp;<br />Roads</h1>
+          <p class="hero-tagline">Trace the past, explore the present</p>
+        </div>
+        <div class="hero-photo">
+          <img src="/images/revamp/hero_portrait.webp" alt="The Sagrada Família basilica glowing at sunset in Barcelona" />
+        </div>
+      </div>
+      <div class="hero-nav" id="hero-nav">
+        <ul class="nav-links">
+          <li><a href="/v2/" class="active">Home</a></li>
+          <li><a href="/v2/tour/">3-in-1 Tour</a></li>
+          <li><a href="/v2/contact/">Contact</a></li>
+        </ul>
+        <nav class="nav-lang" aria-label="Language">
+          <a href="/v2/" class="active">EN</a>
+          <a href="/v2/es/">ES</a>
+          <a href="/v2/fr/">FR</a>
+          <a href="/v2/de/">DE</a>
+          <a href="/v2/it/">IT</a>
+        </nav>
+      </div>
+    </div>
+  </section>
 
   <!-- GALLERY: wide banner + larger square trio (click to view full screen) -->
   <section class="gallery">
