@@ -6877,9 +6877,11 @@ function availSlotKey_(dateKey, minutes, sfExt) {
 // 3h guide file + the SF file) so a grey "not available" dot reflects what guides actually
 // marked, not the last schedule generation. Only the manager path builds this, and it is
 // cached (CONFIG_TTL) so a manager's poll reads the files at most once per window.
-// Fail-open: any read problem -> empty -> no grey. Returns
-// { bySlot: { availSlotKey_: { lowerGuideName: true } }, fromKey, toKey }; fromKey..toKey is
-// the range actually read, so a shift outside it keeps the clash-based dot, not a false grey.
+// FAIL-SAFE: any read problem -> empty -> guideStatusesForShift_ shows every guide as
+// 'unavailable' (grey), NEVER a false 'available'. (Reads cannot invent availability.) Returns
+// { bySlot: { availSlotKey_: { lowerGuideName: true } }, fromKey, toKey }; fromKey..toKey is the
+// span that actually carries ticks — a guide is 'free' only with a confirmed tick, so a date
+// with no data is never shown as available.
 function availBySlot_() {
   if (__RRX.availBySlot) return __RRX.availBySlot;
   const built = cachedReadConfig_('availslots', PORTAL.CONFIG_TTL, function () {
