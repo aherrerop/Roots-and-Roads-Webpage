@@ -229,17 +229,25 @@ check('a guide on vacation shows the 🌴 dot (and stays selectable)', /vacation
     html.slice(s, e) + '\nreturn { guideStatus:guideStatus, buildBusyMap:buildBusyMap };');
   const D = '2027-06-15';
   const shift = { dateKey:D, time:'12:00', language:'English', sfExt:false, isPrivate:false, privIndex:1 };
+  // Availability that CONFIRMS all three guides for this slot (12:00 -> AM bucket), so the
+  // clash dots (busy/overlap/free) are exercised on genuinely-available guides. FAIL-SAFE:
+  // green/yellow require a tick, so without this seed these guides would (correctly) be grey.
+  const AV = { fromKey:D, toKey:D, bySlot:{ [D+'|AM']:{ carlos:true, albert:true, polina:true } } };
   const busy = mk({},null,{}).buildBusyMap([
     { dateKey:D, time:'12:00', language:'French',  assigned:['Carlos'] },   // DIFFERENT tour, SAME time -> busy
     { dateKey:D, time:'14:00', language:'English', assigned:['Albert'] }    // 2h later -> overlap
   ]);
-  check('client dot: a SAME-time guide is busy',    mk({},null,busy).guideStatus(shift,'Carlos')==='busy', null);
-  check('client dot: a within-5h guide is overlap', mk({},null,busy).guideStatus(shift,'Albert')==='overlap', null);
-  check('client dot: a guide with no tours is free',mk({},null,busy).guideStatus(shift,'Polina')==='free', null);
-  check('client dot: a guide on vacation -> vacation', mk({Carlos:[{from:D,to:D}]},null,{}).guideStatus(shift,'Carlos')==='vacation', null);
+  check('client dot: a SAME-time guide is busy',    mk({},AV,busy).guideStatus(shift,'Carlos')==='busy', null);
+  check('client dot: a within-5h guide is overlap', mk({},AV,busy).guideStatus(shift,'Albert')==='overlap', null);
+  check('client dot: an available guide with no tours is free', mk({},AV,busy).guideStatus(shift,'Polina')==='free', null);
+  check('client dot: a guide on vacation -> vacation', mk({Carlos:[{from:D,to:D}]},AV,{}).guideStatus(shift,'Carlos')==='vacation', null);
   check('client dot: availability data present but no tick -> unavailable', mk({},{fromKey:D,toKey:D,bySlot:{}},{}).guideStatus(shift,'Polina')==='unavailable', null);
-  const self = mk({},null,{}).buildBusyMap([{ dateKey:D, time:'12:00', language:'English', assigned:['Carlos'] }]);
-  check('client dot: own assignment on THIS shift does not mark busy', mk({},null,self).guideStatus(shift,'Carlos')==='free', null);
+  // FAIL-SAFE: no availability data for the date at all -> NOT available (grey), never green.
+  check('client dot: no availability data for the date -> unavailable (fail-safe, not free)', mk({},null,{}).guideStatus(shift,'Polina')==='unavailable', null);
+  // ...but a hard same-time double-book is still surfaced (red), even with no availability data.
+  check('client dot: no availability data + same-time tour still shows busy', mk({},null,busy).guideStatus(shift,'Carlos')==='busy', null);
+  const self = mk({},AV,{}).buildBusyMap([{ dateKey:D, time:'12:00', language:'English', assigned:['Carlos'] }]);
+  check('client dot: own assignment on THIS shift does not mark busy', mk({},AV,self).guideStatus(shift,'Carlos')==='free', null);
 })();
 check('the assign option value stays the plain guide name (dot is display-only)', /value="'\+esc\(o\.name\)\+'"[\s\S]*?>'\+d\+esc\(o\.name\)/.test(html), null);
 check('a day move is offered (date input) and passed to the move call', /class="mvsel mv-date"/.test(html) && /toDate: dateChange\? toDate : ""/.test(html), null);

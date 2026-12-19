@@ -643,8 +643,10 @@ check('3h shift offers only 3h-capable guides (Carlos, Flex)',
 
 // guideStatusesForShift_: the assign-dot. SF is stackable, so an SF guide already
 // on a nearby SF slot shows 🟢 free, NOT 🟡 overlap (the 5h separation is a 3h rule).
-// A 3h guide on a nearby 3h tour still shows 🟡 overlap.
-__RRX.availBySlot = { bySlot:{}, fromKey:'', toKey:'' };   // no availability data -> clash-only dots (grey tested below)
+// A 3h guide on a nearby 3h tour still shows 🟡 overlap. FAIL-SAFE: 'free'/'overlap' require
+// a CONFIRMED availability tick, so seed it for the guides under test (Amalia on the SF
+// bucket, Carlos on the morning 3h bucket) — otherwise they would (correctly) be grey.
+__RRX.availBySlot = { bySlot:{ [d3+'|SF']:{ amalia:true }, [d3+'|AM']:{ carlos:true } }, fromKey:d3, toKey:d3 };
 const _k = s => s.dateKey+'|'+s.minutes+'|'+String(s.language||'').toLowerCase()+'|'+variantKey_(s.sfExt,s.private,s.privIndex);
 const _sf9 ={dateKey:d3,minutes:9*60, language:'English',sfExt:true};
 const _sf11={dateKey:d3,minutes:11*60,language:'English',sfExt:true};
@@ -663,9 +665,11 @@ __RRX.availBySlot = { bySlot: { [d3+'|SF']: { amalia:true } }, fromKey:d3, toKey
 const _av = guideStatusesForShift_(_sf11, gblSf, {});
 check('avail dot: a guide who DID mark available is not grey', (_av.find(o=>o.name==='Amalia')||{}).status==='free', _av);
 check('avail dot: a guide who did NOT mark available shows unavailable (grey)', (_av.find(o=>o.name==='Flex')||{}).status==='unavailable', _av);
-// Outside the read date range -> never a false grey (keeps the clash-based dot).
+// FAIL-SAFE: outside the read date range (no availability data for that date) a guide is
+// NOT shown available — grey 'unavailable', never a false green. This is the exact defect that
+// scheduled guides onto days nobody could have marked. (Was fail-open: returned 'free'.)
 const _avOut = guideStatusesForShift_({dateKey:'2099-01-01',minutes:11*60,language:'English',sfExt:true}, gblSf, {});
-check('avail dot: a slot outside the read range is never greyed', (_avOut.find(o=>o.name==='Flex')||{}).status==='free', _avOut);
+check('avail dot: a slot outside the read range is NOT shown available (fail-safe grey)', (_avOut.find(o=>o.name==='Flex')||{}).status==='unavailable', _avOut);
 // MORNING/AFTERNOON block: an AFTERNOON tick covers BOTH 15:30 and 16:00 (the 4pm
 // Italian tour), and a MORNING tick covers 10:00 / 10:30 / 11:00 — not the other half.
 __RRX.availBySlot = { bySlot: { [d3+'|PM']: { carlos:true }, [d3+'|AM']: { flex:true } }, fromKey:d3, toKey:d3 };

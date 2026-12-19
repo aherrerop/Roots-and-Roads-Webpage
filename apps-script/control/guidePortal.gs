@@ -6924,21 +6924,25 @@ function guideStatusesForShift_(shift, guidesByLanguage, busyMap) {
   const sepMs = ASSIGN_CFG.MIN_SEPARATION_HOURS * 3600000;
   const st = shiftStartMs_(shift.dateKey, shift.minutes);
   const thisKey = shiftKeyFull_(shift);
-  // Who ticked availability for THIS slot. Only when we actually have availability
-  // data covering this shift's date (fromKey..toKey) do we grey the guides who did
-  // not tick — outside that range a far-out slot keeps its clash dot (no false grey).
+  // Who ticked availability for THIS slot. FAIL-SAFE: a guide counts as available ONLY
+  // when we have availability data covering this date (fromKey..toKey) AND they positively
+  // ticked it. A date we have NO data for (e.g. a day the availability sheet does not reach
+  // yet, or a read that came back empty) means NOT available -> grey, NEVER green. Previously
+  // such a date fell through to 'free', showing guides as available for days nobody could have
+  // marked — the cause of guides being scheduled onto shifts they never offered.
   const avail = availBySlot_();
   const haveAvail = avail.fromKey && shift.dateKey >= avail.fromKey && shift.dateKey <= avail.toKey;
-  const slotSet = haveAvail ? (avail.bySlot[availSlotKey_(shift.dateKey, shift.minutes, shift.sfExt)] || {}) : null;
+  const slotSet = haveAvail ? (avail.bySlot[availSlotKey_(shift.dateKey, shift.minutes, shift.sfExt)] || {}) : {};
   return (guidesByLanguage[shift.language] || []).filter(n => guideDoesTourType_(n, shift.sfExt)).map(function (name) {
+    const nameLc = String(name).trim().toLowerCase();
     // On vacation this date -> flag it so a manager doesn't reassign them by accident
     // (they still CAN — the option stays selectable; this is only the status dot).
     const gv = findGuideByName_(name);
     if (gv && isGuideOnVacation_(gv, shift.dateKey)) return { name: name, status: 'vacation' };
-    // Did not mark available for this slot -> grey (still selectable).
-    if (slotSet && !slotSet[String(name).trim().toLowerCase()]) return { name: name, status: 'unavailable' };
-    const slots = busyMap[String(name).trim().toLowerCase()] || [];
-    let status = 'free';
+    // Clash with the guide's other tours: same start -> busy (red), within the separation
+    // window -> overlap (yellow).
+    const slots = busyMap[nameLc] || [];
+    let clash = '';
     for (let i = 0; i < slots.length; i++) {
       if (slots[i].k === thisKey) continue;          // their own assignment here doesn't count
       // SF exterior tours are ~1h and stackable: the same guide runs consecutive SF
@@ -6947,10 +6951,16 @@ function guideStatusesForShift_(shift, guidesByLanguage, busyMap) {
       // exemptions in applyWeeklyDefaults_/visibleShiftsForGuide_/pickAutoEligible_.
       if (shift.sfExt && /\|SF$/.test(slots[i].k)) continue;
       const d = Math.abs(slots[i].ms - st);
-      if (d === 0) { status = 'busy'; break; }        // same start time -> red (hard clash)
-      if (d < sepMs) status = 'overlap';              // nearby -> yellow (keep scanning for a same-time red)
+      if (d === 0) { clash = 'busy'; break; }         // same start time -> red (hard clash)
+      if (d < sepMs) clash = 'overlap';               // nearby -> yellow (keep scanning for a same-time red)
     }
-    return { name: name, status: status };
+    // A hard same-time double-book is always surfaced (red) — it is never misread as "available".
+    if (clash === 'busy') return { name: name, status: 'busy' };
+    // FAIL-SAFE: 'free'/'overlap' (green/yellow = assignable-looking) require a CONFIRMED
+    // availability tick. Not ticked — or no availability data for this date — stays grey.
+    if (!slotSet[nameLc]) return { name: name, status: 'unavailable' };
+    if (clash === 'overlap') return { name: name, status: 'overlap' };
+    return { name: name, status: 'free' };
   });
 }
 

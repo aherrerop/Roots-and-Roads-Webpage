@@ -255,19 +255,29 @@ const gbl = { English: ['Carlos', 'Albert', 'Polina'] };
 const bm = {
   carlos: [{ ms: shiftStartMs_(DATE, 720), k: 'someother|12:00' }],   // SAME time (12:00) -> busy
   albert: [{ ms: shiftStartMs_(DATE, 840), k: 'someother|14:00' }]    // 2h later, within 5h -> overlap
-  // Polina: no tours -> free
+  // Polina: no tours -> free (once she is confirmed available)
 };
+// FAIL-SAFE: 'free'/'overlap' require a CONFIRMED availability tick. Seed availability so the
+// clash dots are exercised on genuinely-available guides (12:00 -> AM bucket).
+__RRX.availBySlot = { fromKey: DATE, toKey: DATE, bySlot: { [DATE + '|AM']: { carlos: true, albert: true, polina: true } } };
 const st = guideStatusesForShift_({ dateKey: DATE, minutes: 720, language: 'English' }, gbl, bm);
 const byName = {}; st.forEach(s => { byName[s.name] = s.status; });
 check('a guide with a SAME-time tour is busy (red)', byName.Carlos === 'busy', byName);
 check('a guide with a tour within the 5h window is overlap (yellow)', byName.Albert === 'overlap', byName);
-check('a free guide is free (green)', byName.Polina === 'free', byName);
+check('an available guide with no clash is free (green)', byName.Polina === 'free', byName);
 check('EVERY language guide is listed (assignable regardless of status)', st.length === 3, st.map(s => s.name));
+// FAIL-SAFE: with NO availability data for a date, a guide is NOT shown available — grey
+// 'unavailable', never green. This is the exact bug that scheduled guides onto days nobody marked.
+__RRX.availBySlot = { fromKey: '', toKey: '', bySlot: {} };
+const stNoData = guideStatusesForShift_({ dateKey: DATE, minutes: 720, language: 'English' }, { English: ['Polina'] }, {});
+check('no availability data for a date -> unavailable (fail-safe, never free)', stNoData[0].status === 'unavailable', stNoData);
 // A guide's OWN assignment on THIS shift must not mark them busy against themselves.
 const selfKey = shiftKeyFull_({ dateKey: DATE, minutes: 720, language: 'English' });
+__RRX.availBySlot = { fromKey: DATE, toKey: DATE, bySlot: { [DATE + '|AM']: { carlos: true } } };
 const selfSt = guideStatusesForShift_({ dateKey: DATE, minutes: 720, language: 'English' },
   { English: ['Carlos'] }, { carlos: [{ ms: shiftStartMs_(DATE, 720), k: selfKey }] });
 check('a guide assigned to THIS shift is NOT marked busy by their own assignment', selfSt[0].status === 'free', selfSt);
+__RRX.availBySlot = null;   // clear the injected memo so later tests recompute availability normally
 // Dots are now LAZY: the tours payload no longer computes them for every card (that was the
 // 4-6s mgrOpts cost); each card carries guideOptions = [] and its eligible list, and the
 // on-demand action=guideopts returns the dots for ONE shift when a manager opens its dropdown.
