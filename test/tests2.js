@@ -204,10 +204,15 @@ const _lastMon = new Date(_mon); _lastMon.setDate(_mon.getDate() + 7 * _wa);
 const _until = dateOnly_(new Date('2026-12-31T12:00:00'));
 check('the furthest week tab covers Dec 31, 2026', _lastMon <= _until && (function(){
   const end = new Date(_lastMon); end.setDate(_lastMon.getDate()+6); return dateOnly_(end) >= _until; })(), _lastMon);
-// Past the season end -> fall back to the rolling window only.
+// Past the season end date -> the rolling MONTHS-ahead window (always reaching past the
+// 45-day manager load window, so no shift date is ever "missing").
 const _monLate = dateOnly_(new Date('2027-03-01T12:00:00'));
-check('after the season end date, it is just the rolling window',
-  availabilityWeeksAhead_(_monLate) === ASSIGN_CFG.AVAILABILITY_WEEKS_AHEAD, availabilityWeeksAhead_(_monLate));
+const _waLate = availabilityWeeksAhead_(_monLate);
+check('after the season end date, it is the months-ahead window (>= 8 weeks, past the 45-day load window)',
+  _waLate >= 8, _waLate);
+const _lastLate = new Date(_monLate); _lastLate.setDate(_monLate.getDate() + 7 * _waLate + 6);
+check('the furthest week reaches into the month two months ahead (into May for a March start)',
+  dateOnly_(_lastLate) >= dateOnly_(new Date('2027-05-15T12:00:00')), _lastLate);
 
 console.log('--- makeSchedule preserves manager assignments OUTSIDE its weekly window ---');
 const _today = dateOnly_(new Date());

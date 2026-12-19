@@ -740,6 +740,54 @@ const recovered=readWeekDates_(blankWk);
 check('readWeekDates_ recovers a blanked tab from its title (full Mon–Sun week)',
   recovered.length===7 && recovered[0].dayName==='Monday', recovered.map(d=>d.dayName));
 
+console.log('--- Availability tabs: year-safe create/replace + month pruning (ensureWeekTabsInFile_) ---');
+(function(){
+  const gf = new __mock.MockSS('ewt-guidefile'); __mock.SS_BY_ID[GUIDE_FILE_ID] = gf;
+  const ctl = new __mock.MockSS('ewt-control'); SpreadsheetApp._active = ctl; __RRX = {};
+  ctl.insertSheet('Guides').getRange(1,1,3,11).setValues([
+    ['Guide','Active?','Seniority','English','German','Spanish','French','Italian','Manager','Email','Password'],
+    ['Nora',true,1,true,false,false,false,false,false,'n@x.com','pw'],
+    ['Omar',true,2,true,false,false,false,false,false,'o@x.com','pw']]);
+  ctl.insertSheet('Weekly_Schedule').getRange(1,1,2,11).setValues([
+    ['Day','Time','Language','Tour Type','Guides needed','Active from','Active until','Guide','Hide from availability','Private','Hide from website'],
+    ['Monday','10:00','English','3h',1,'','','','','','']]);
+
+  const today = dateOnly_(new Date());
+  const monThis = new Date(today); monThis.setDate(today.getDate()-((today.getDay()+6)%7)); monThis.setHours(12,0,0,0);
+  const wk = m => { const w=[]; for(let d=0;d<7;d++){ const dt=new Date(m); dt.setDate(m.getDate()+d); dt.setHours(12,0,0,0); w.push({dateObj:dt,dateKey:formatDate_(dt),dayName:fullDayName_(dt),shortLabel:shortDateLabel_(dt)});} return w; };
+  const rules = availabilityRulesFor_(ctl,false), gnames = availabilityGuideNames_(ctl,false);
+
+  // (1) STALE tab: the SAME ISO name THIS week wants, but holding LAST YEAR's dates — the
+  //     year-boundary collision that used to leave the current week missing/wrong-dated.
+  const staleMon = new Date(monThis); staleMon.setFullYear(monThis.getFullYear()-1);
+  const curName = availWeekTabName_(monThis);
+  rebuildAvailabilityWeekSheet_(gf.insertSheet(curName), wk(staleMon), rules, gnames, {});
+  // (2) OLD tab: 4 months back -> older than the keep window -> must be pruned.
+  const oldMon = new Date(monThis); oldMon.setMonth(monThis.getMonth()-4);
+  if (!gf.getSheetByName(availWeekTabName_(oldMon))) rebuildAvailabilityWeekSheet_(gf.insertSheet(availWeekTabName_(oldMon)), wk(oldMon), rules, gnames, {});
+  // (3) PREVIOUS-month tab: within the keep window -> must survive.
+  let prevMon = new Date(today.getFullYear(), today.getMonth()-1, 10);
+  prevMon.setDate(prevMon.getDate()-((prevMon.getDay()+6)%7)); prevMon.setHours(12,0,0,0);
+  const prevName = availWeekTabName_(prevMon);
+  if (!gf.getSheetByName(prevName)) rebuildAvailabilityWeekSheet_(gf.insertSheet(prevName), wk(prevMon), rules, gnames, {});
+
+  ensureWeekTabsInFile_(ctl, false);
+
+  // Identify tabs by their ACTUAL Monday date (never by name) — the whole point of the fix.
+  const tabWithMonday = mkey => gf.getSheets().find(s=>{ if(!isAvailWeekTab_(s.getName())) return false;
+    try{ const dv=s.getDataRange().getDisplayValues(); const yr=extractYear_(String(dv[0][0])); const dr=dv[2]||[]; let min=null;
+      for(let c=1;c<dr.length;c++){ if(!dr[c])continue; const d=parseDateFromHeader_(String(dr[c]),yr); if(!min||d<min)min=d; }
+      return min && formatDate_(dateOnly_(min))===mkey; }catch(e){ return false; } });
+  check('year-collision: the current week now exists with the CORRECT (current-year) dates', !!tabWithMonday(formatDate_(monThis)), formatDate_(monThis));
+  check('year-collision: the stale last-year week carrying the same ISO name is gone', !tabWithMonday(formatDate_(staleMon)), formatDate_(staleMon));
+  check('prune: a tab older than the keep window (4 months back) is deleted', !tabWithMonday(formatDate_(oldMon)), formatDate_(oldMon));
+  check('prune: a previous-month tab (within the keep window) is kept', !!tabWithMonday(formatDate_(prevMon)), formatDate_(prevMon));
+  const futureTabs = gf.getSheets().filter(s=>{ if(!isAvailWeekTab_(s.getName())) return false;
+    try{ const dv=s.getDataRange().getDisplayValues(); const yr=extractYear_(String(dv[0][0])); const dr=dv[2]||[];
+      for(let c=1;c<dr.length;c++){ if(dr[c] && dateOnly_(parseDateFromHeader_(String(dr[c]),yr))>=monThis) return true; } return false; }catch(e){ return false; } }).length;
+  check('coverage: the upcoming months are generated (>= 8 current/future week tabs, past the 45-day window)', futureTabs>=8, futureTabs);
+})();
+
 console.log('=================================');
 console.log('RESULT: '+pass+' passed, '+fail+' failed');
 process.exit(fail?1:0);

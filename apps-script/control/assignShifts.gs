@@ -119,14 +119,23 @@ const ASSIGN_CFG = {
   // SCHEDULE_WEEKS_AHEAD: how many weeks BEYOND the current one the guide
   //   SCHEDULE (Schedule_<Language> grids) is generated for. 1 = this week +
   //   next week, which is what guides are used to seeing.
-  AVAILABILITY_WEEKS_AHEAD: 4,
+  AVAILABILITY_WEEKS_AHEAD: 4,         // legacy floor — never generate fewer weeks than this
   SCHEDULE_WEEKS_AHEAD: 1,
-  // AVAILABILITY_UNTIL: a FIXED seasonal end date. The Guide_Availability file
-  //   keeps week tabs out to whichever is FURTHER — the rolling
-  //   AVAILABILITY_WEEKS_AHEAD window OR the week containing this date. Lets us
-  //   open availability through the end of a season without a huge rolling
-  //   window the rest of the year. Blank or a past date = rolling window only.
-  //   Bump the year each season (kept as YYYY-MM-DD text).
+  // AVAILABILITY_MONTHS_AHEAD: the PRIMARY horizon. The availability file always keeps week
+  //   tabs through the END of the month this many months ahead of the current one — so the
+  //   sheet ALWAYS reaches past the manager's load window (PORTAL.UPCOMING_DAYS, 45 days) and
+  //   no shift date is ever "missing". A missing date used to show every guide as available
+  //   (fail-open); coverage here plus the fail-SAFE dot logic together close that hole. 2
+  //   months (~8-9 weeks) comfortably clears the 45-day window with buffer.
+  AVAILABILITY_MONTHS_AHEAD: 2,
+  // AVAILABILITY_KEEP_PAST_MONTHS: how many whole past months of week tabs to KEEP before
+  //   auto-deleting them. 1 = keep the current month + the previous month, delete older — i.e.
+  //   "delete September once it is November". Old tabs are removed so the file stays small and
+  //   the stale year-boundary tabs that caused wrong dates cannot linger.
+  AVAILABILITY_KEEP_PAST_MONTHS: 1,
+  // AVAILABILITY_UNTIL: an OPTIONAL fixed seasonal end date. Tabs reach out to whichever is
+  //   FURTHER — the rolling MONTHS-ahead window above OR the week containing this date. Blank
+  //   or a past date = the months-ahead window only (now the normal case). YYYY-MM-DD text.
   AVAILABILITY_UNTIL: '2026-12-31',
 
   // A guide's two tours must start at least this many hours apart.
@@ -1222,7 +1231,13 @@ const WEEKS_AHEAD = ASSIGN_CFG.AVAILABILITY_WEEKS_AHEAD;
 // end without a giant rolling window the rest of the year. Pure (no sheet access), so unit-
 // testable.
 function availabilityWeeksAhead_(mondayThis) {
-  let weeksAhead = WEEKS_AHEAD;
+  // Primary horizon: every week through the END of the month AVAILABILITY_MONTHS_AHEAD months
+  // from now, so the sheet always reaches past the 45-day manager window. new Date(y, m+n+1, 0)
+  // is the last day of the month n months ahead.
+  const monthsAhead = ASSIGN_CFG.AVAILABILITY_MONTHS_AHEAD || 0;
+  const horizonEnd = dateOnly_(new Date(mondayThis.getFullYear(), mondayThis.getMonth() + monthsAhead + 1, 0));
+  let weeksAhead = Math.max(WEEKS_AHEAD, Math.ceil((horizonEnd - mondayThis) / (7 * 86400000)));
+  // Optional seasonal override: extend further if a fixed end date reaches past the window.
   const untilRaw = ASSIGN_CFG.AVAILABILITY_UNTIL;
   if (untilRaw) {
     const until = dateOnly_(new Date(untilRaw + 'T12:00:00'));
@@ -1243,8 +1258,16 @@ function ensureWeekTabs_() {
   if (availabilityRulesFor_(controlSS, true).length) ensureWeekTabsInFile_(controlSS, true);   // SF file (only when SF runs)
 }
 
-// Delete past "Week <N>" tabs and create the current + upcoming ones in one tour type's
-// availability file.
+// The tab name for an availability week (the Monday). Kept as the familiar "Week <ISO>" so
+// guides still see "Week 42". Identity for create/delete is the Monday DATE, never this name,
+// because ISO week numbers repeat every year — a same-name tab from a past year used to block
+// the correctly-dated current week and leave wrong/"missing" dates on the sheet.
+function availWeekTabName_(monday) { return 'Week ' + getISOWeek_(monday); }
+
+// Auto-manage one tour type's availability week tabs, keyed on the Monday DATE (year-safe):
+//   - KEEP every tab whose Monday is a wanted week (current + the months-ahead window).
+//   - CREATE any wanted week that has no correctly-dated tab (replacing a stale same-name tab).
+//   - DELETE tabs older than the keep window (current + AVAILABILITY_KEEP_PAST_MONTHS months).
 function ensureWeekTabsInFile_(controlSS, isSf) {
   const guideSS = availabilityFile_(isSf);
   if (!guideSS) return;
@@ -1253,43 +1276,56 @@ function ensureWeekTabsInFile_(controlSS, isSf) {
 
   const today = dateOnly_(new Date());
   const dow = (today.getDay() + 6) % 7;
-  const mondayThis = new Date(today); mondayThis.setDate(today.getDate() - dow);
+  const mondayThis = new Date(today); mondayThis.setDate(today.getDate() - dow); mondayThis.setHours(12, 0, 0, 0);
   const weeksAhead = availabilityWeeksAhead_(mondayThis);
 
-  // Weeks we want to exist (current + next weeks), by ISO week number -> Monday.
-  const wantedWeeks = {};
+  // Wanted weeks keyed by the Monday's DATE (yyyy-MM-dd) — year-safe, unlike the ISO number.
+  const wantedMondays = {};                 // 'yyyy-MM-dd' -> Monday Date
   for (let i = 0; i <= weeksAhead; i++) {
-    const m = new Date(mondayThis); m.setDate(mondayThis.getDate() + 7 * i);
-    m.setHours(12, 0, 0, 0);
-    wantedWeeks[getISOWeek_(m)] = m;
+    const m = new Date(mondayThis); m.setDate(mondayThis.getDate() + 7 * i); m.setHours(12, 0, 0, 0);
+    wantedMondays[formatDate_(m)] = m;
   }
-  const wantedNames = {};
-  Object.keys(wantedWeeks).forEach(w => { wantedNames['Week ' + w] = true; });
 
-  // Delete "Week <N>" tabs whose whole week is before this Monday.
+  // Keep the current month + AVAILABILITY_KEEP_PAST_MONTHS whole months back; delete older
+  // ("delete September in November"). A week that straddles the boundary is kept (its last day
+  // decides). First day of the oldest month we keep:
+  const keepFrom = dateOnly_(new Date(today.getFullYear(), today.getMonth() - (ASSIGN_CFG.AVAILABILITY_KEEP_PAST_MONTHS || 0), 1));
+
+  // Walk existing week tabs by their ACTUAL dates (from the headers), never by the tab name.
+  const haveMonday = {};                    // 'yyyy-MM-dd'(Monday) -> true  (a correct tab already exists)
   guideSS.getSheets().forEach(sheet => {
-    const nm = sheet.getName();
-    if (!isAvailWeekTab_(nm) || wantedNames[nm]) return;
+    if (!isAvailWeekTab_(sheet.getName())) return;
+    let mondayKey = '', lastDate = null;
     try {
       const dv = sheet.getDataRange().getDisplayValues();
       const year = extractYear_(String(dv[0][0]));
       const dayRow = dv[2] || [];
-      let minDate = null;
+      let minDate = null, maxDate = null;
       for (let c = 1; c < dayRow.length; c++) {
         if (!dayRow[c]) continue;
         const d = parseDateFromHeader_(String(dayRow[c]), year);
         if (!minDate || d < minDate) minDate = d;
+        if (!maxDate || d > maxDate) maxDate = d;
       }
-      if (minDate && dateOnly_(minDate) < mondayThis) guideSS.deleteSheet(sheet);
-    } catch (e) { /* leave sheet if unreadable */ }
+      if (minDate) mondayKey = formatDate_(dateOnly_(minDate));
+      lastDate = maxDate ? dateOnly_(maxDate) : null;
+    } catch (e) { return; /* unreadable -> leave it untouched */ }
+
+    if (wantedMondays[mondayKey]) { haveMonday[mondayKey] = true; return; }   // correct, in-window -> keep
+    if (lastDate && lastDate < keepFrom) guideSS.deleteSheet(sheet);          // older than the keep window -> prune
+    // else: a non-wanted but not-yet-old tab (e.g. a hand-made future tab) -> leave it.
   });
 
-  // Create missing wanted week tabs. (For the SF file, the caller only gets here
-  // when SF actually runs, so rules is non-empty.)
-  Object.keys(wantedWeeks).forEach(w => {
-    const name = 'Week ' + w;
-    if (guideSS.getSheetByName(name)) return;
-    const monday = wantedWeeks[w];
+  // Create any wanted week that has no correctly-dated tab. (For the SF file, the caller only
+  // gets here when SF actually runs, so rules is non-empty.)
+  Object.keys(wantedMondays).forEach(mk => {
+    if (haveMonday[mk]) return;
+    const monday = wantedMondays[mk];
+    const name = availWeekTabName_(monday);
+    // A same-name tab with the WRONG dates (stale year-boundary collision) was not matched
+    // above — drop it so the fresh, correctly-dated week replaces it (names must be unique).
+    const clash = guideSS.getSheetByName(name);
+    if (clash) guideSS.deleteSheet(clash);
     const weekDates = [];
     for (let d = 0; d < 7; d++) {
       const dt = new Date(monday); dt.setDate(monday.getDate() + d); dt.setHours(12, 0, 0, 0);

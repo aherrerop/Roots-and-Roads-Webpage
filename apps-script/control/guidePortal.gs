@@ -6888,21 +6888,29 @@ function availBySlot_() {
       const tz = Session.getScriptTimeZone();
       const guideSS = SpreadsheetApp.openById(guideFileId_());
       const sfSS = availabilityFile_(true);
-      const weeks = weekTabsToSchedule_(guideSS) || [];
-      const add = function (ss, week, isSf) {
+      // Read EVERY availability week tab in each file (the rolling set ensureWeekTabs_ keeps),
+      // so availability covers the WHOLE manager window — not just the 2-week schedule horizon.
+      // Previously only current + 1 week was read, so any shift past ~2 weeks had NO data and
+      // (with fail-safe) would grey everyone even though guides had ticked further out. fromKey
+      // .. toKey is the span that actually carries ticks.
+      const addTicks = function (ss, isSf) {
         if (!ss) return;
-        let rows; try { rows = readAvailability_(ss, week); } catch (e) { return; }
-        rows.forEach(function (a) {
-          const dk = Utilities.formatDate(a.dateObj, tz, 'yyyy-MM-dd');
-          const mins = timeToMinutes_(normTime24_(a.time));
-          if (!dk || !(mins >= 0)) return;
-          if (!out.fromKey || dk < out.fromKey) out.fromKey = dk;
-          if (!out.toKey || dk > out.toKey) out.toKey = dk;
-          const k = availSlotKey_(dk, mins, isSf);
-          (out.bySlot[k] = out.bySlot[k] || {})[String(a.guideName).trim().toLowerCase()] = true;
+        ss.getSheets().forEach(function (sheet) {
+          if (!isAvailWeekTab_(sheet.getName())) return;
+          let rows; try { rows = readAvailability_(ss, sheet.getName()); } catch (e) { return; }
+          rows.forEach(function (a) {
+            const dk = Utilities.formatDate(a.dateObj, tz, 'yyyy-MM-dd');
+            const mins = timeToMinutes_(normTime24_(a.time));
+            if (!dk || !(mins >= 0)) return;
+            if (!out.fromKey || dk < out.fromKey) out.fromKey = dk;
+            if (!out.toKey || dk > out.toKey) out.toKey = dk;
+            const k = availSlotKey_(dk, mins, isSf);
+            (out.bySlot[k] = out.bySlot[k] || {})[String(a.guideName).trim().toLowerCase()] = true;
+          });
         });
       };
-      weeks.forEach(function (w) { add(guideSS, w, false); if (sfSS && sfSS !== guideSS) add(sfSS, w, true); });
+      addTicks(guideSS, false);
+      if (sfSS && sfSS !== guideSS) addTicks(sfSS, true);
     } catch (e) { /* fail-open */ }
     return out;
   });
