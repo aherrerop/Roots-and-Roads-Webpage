@@ -788,6 +788,34 @@ console.log('--- Availability tabs: year-safe create/replace + month pruning (en
   check('coverage: the upcoming months are generated (>= 8 current/future week tabs, past the 45-day window)', futureTabs>=8, futureTabs);
 })();
 
+console.log('--- Year-boundary date parsing (weekColumnDates_ / readWeekDates_) ---');
+(function(){
+  // A Mon–Sun week that straddles Dec 2026 -> Jan 2027. The title carries ONE year (2026);
+  // the January columns must roll forward to 2027, not stay in 2026 (the "Week 53" bug).
+  const dayRow = ['Name','Mon Dec 28','','Tue Dec 29','','Wed Dec 30','','Thu Dec 31','','Fri Jan 1','','Sat Jan 2','','Sun Jan 3'];
+  const cd = weekColumnDates_(dayRow, 2026);
+  check('year-boundary: the Dec column keeps the title year (Dec 28 2026)',
+    cd[1] && cd[1].getFullYear()===2026 && cd[1].getMonth()===11 && cd[1].getDate()===28, cd[1]&&cd[1].toDateString());
+  check('year-boundary: the Jan column rolls to the NEXT year (Jan 1 2027)',
+    cd[9] && cd[9].getFullYear()===2027 && cd[9].getMonth()===0 && cd[9].getDate()===1, cd[9]&&cd[9].toDateString());
+  // Regression guard: a week inside a single year is parsed exactly as before.
+  const jc = weekColumnDates_(['Name','Mon Jan 4','','Tue Jan 5'], 2027);
+  check('single-year week is unchanged (Jan 4 2027)',
+    jc[1] && jc[1].getFullYear()===2027 && jc[1].getMonth()===0 && jc[1].getDate()===4, jc[1]&&jc[1].toDateString());
+  // readWeekDates_ must anchor a Dec->Jan tab to its REAL Monday, not a year early.
+  const yb = new __mock.MockSS('yb'); const s = yb.insertSheet('Week 53');
+  s.getRange(1,1,4,15).setValues([
+    ['Availability: Week 53 (Mon Dec 28 - Sun Jan 3, 2026)','','','','','','','','','','','','','',''],
+    ['note','','','','','','','','','','','','','',''],
+    ['Name','Mon Dec 28','','Tue Dec 29','','Wed Dec 30','','Thu Dec 31','','Fri Jan 1','','Sat Jan 2','','Sun Jan 3'],
+    ['','10:00','','10:00','','10:00','','10:00','','10:00','','10:00','','10:00','']]);
+  const wd = readWeekDates_(s);
+  check('readWeekDates_ anchors a Dec->Jan tab to the real Monday (Dec 28 2026)',
+    wd.length===7 && wd[0].dateKey===formatDate_(new Date(2026,11,28,12,0,0,0)), wd.length?wd[0].dateKey:'(empty)');
+  check('readWeekDates_ Dec->Jan tab ends on Sun Jan 3 2027',
+    wd.length===7 && wd[6].dateKey===formatDate_(new Date(2027,0,3,12,0,0,0)), wd.length?wd[6].dateKey:'(empty)');
+})();
+
 console.log('=================================');
 console.log('RESULT: '+pass+' passed, '+fail+' failed');
 process.exit(fail?1:0);

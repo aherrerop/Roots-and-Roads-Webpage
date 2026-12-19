@@ -1300,13 +1300,13 @@ function ensureWeekTabsInFile_(controlSS, isSf) {
       const dv = sheet.getDataRange().getDisplayValues();
       const year = extractYear_(String(dv[0][0]));
       const dayRow = dv[2] || [];
+      const colDate = weekColumnDates_(dayRow, year);   // year-boundary-safe
       let minDate = null, maxDate = null;
-      for (let c = 1; c < dayRow.length; c++) {
-        if (!dayRow[c]) continue;
-        const d = parseDateFromHeader_(String(dayRow[c]), year);
+      Object.keys(colDate).forEach(function (c) {
+        const d = colDate[c];
         if (!minDate || d < minDate) minDate = d;
         if (!maxDate || d > maxDate) maxDate = d;
-      }
+      });
       if (minDate) mondayKey = formatDate_(dateOnly_(minDate));
       lastDate = maxDate ? dateOnly_(maxDate) : null;
     } catch (e) { return; /* unreadable -> leave it untouched */ }
@@ -1650,12 +1650,11 @@ function readAvailability_(guideSS, weekName) {
   const displayValues = sheet.getDataRange().getDisplayValues();
   const year = extractYear_(String(displayValues[0][0]));
   const dayRow = displayValues[2], timeRow = displayValues[3];
-  let currentDayLabel = "";
+  const colDate = weekColumnDates_(dayRow, year);   // year-boundary-safe date per column
   for (let c = 1; c < dayRow.length; c++) {
-    if (dayRow[c]) currentDayLabel = String(dayRow[c]);
     const time = normalizeTime_(timeRow[c]);
-    if (!currentDayLabel || !time) continue;
-    const dateObj = parseDateFromHeader_(currentDayLabel, year);
+    const dateObj = colDate[c];
+    if (!dateObj || !time) continue;
     const dateTimeObj = combineDateAndTime_(dateObj, time);
     const dateText = formatDate_(dateObj);
     const day = fullDayName_(dateObj);
@@ -1679,12 +1678,11 @@ function readGuideCalendar_(guideSS, weekName) {
   const displayValues = sheet.getDataRange().getDisplayValues();
   const year = extractYear_(String(displayValues[0][0]));
   const dayRow = displayValues[2], timeRow = displayValues[3];
-  let currentDayLabel = "";
+  const colDate = weekColumnDates_(dayRow, year);   // year-boundary-safe date per column
   for (let c = 1; c < dayRow.length; c++) {
-    if (dayRow[c]) currentDayLabel = String(dayRow[c]);
     const time = normalizeTime_(timeRow[c]);
-    if (!currentDayLabel || !time) continue;
-    const dateObj = parseDateFromHeader_(currentDayLabel, year);
+    const dateObj = colDate[c];
+    if (!dateObj || !time) continue;
     const dateTimeObj = combineDateAndTime_(dateObj, time);
     const dateText = formatDate_(dateObj);
     const day = fullDayName_(dateObj);
@@ -1755,14 +1753,15 @@ function readWeekDates_(sheet) {
   const title = String(displayValues[0][0] || "");
   const year = extractYear_(title);
   const dayRow = displayValues[2] || [];
-  // Find the earliest dated column, then anchor to its Monday and span the whole week.
+  // Find the earliest dated column, then anchor to its Monday and span the whole week. Uses
+  // the year-boundary-safe per-column dates so a Dec->Jan week anchors to its real Monday
+  // (not a year earlier, which used to mis-date "Week 53").
   let earliest = null;
-  for (let c = 1; c < dayRow.length; c++) {
-    const label = dayRow[c];
-    if (!label) continue;
-    const d = parseDateFromHeader_(label, year);
+  const colDate = weekColumnDates_(dayRow, year);
+  Object.keys(colDate).forEach(function (c) {
+    const d = colDate[c];
     if (d && !isNaN(d) && (!earliest || d < earliest)) earliest = d;
-  }
+  });
   // RECOVERY: a blanked tab has no day headers, so fall back to the date in its
   // TITLE — "Availability: Week 42 (Mon Oct 12 - Sun Oct 18, 2026)". This lets a
   // once-wiped sheet be rebuilt on the next sync instead of being skipped forever.
@@ -1794,12 +1793,11 @@ function readExistingAvailability_(sheet) {
   const year = extractYear_(title);
   const dayRow = displayValues[2] || [], timeRow = displayValues[3] || [];
   const existing = {};
-  let currentDayLabel = "";
+  const colDate = weekColumnDates_(dayRow, year);   // year-boundary-safe date per column
   for (let c = 1; c < dayRow.length; c++) {
-    if (dayRow[c]) currentDayLabel = String(dayRow[c]);
     const time = normalizeTime_(timeRow[c]);
-    if (!currentDayLabel || !time) continue;
-    const dateObj = parseDateFromHeader_(currentDayLabel, year);
+    const dateObj = colDate[c];
+    if (!dateObj || !time) continue;
     const dateKey = formatDate_(dateObj);
     for (let r = 4; r < values.length; r++) {
       const guideName = values[r][0];
@@ -2000,6 +1998,36 @@ function parseDateFromHeader_(label, year) {
   const parts = String(label).trim().split(/\s+/);
   const month = parts[1], day = parts[2];
   return new Date(`${month} ${day}, ${year} 12:00:00`);
+}
+
+var MONTHS3_ = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+// Year-boundary-SAFE dates for a week tab's columns. The title carries ONE year, but a week
+// that straddles Dec->Jan has January columns that belong to the NEXT year. Parsing every
+// column with the single title year is the bug that mis-dated "Week 53": the Jan columns came
+// out a year early, dragging the whole week back (e.g. Dec 28 2026 - Jan 3 2027 collapsed onto
+// 2025/2026). Here we walk the day-label row left to right, carry the label across a day's
+// merged time-columns, and roll the year forward the first time the month DROPS (Dec -> Jan).
+// Returns { columnIndex: noonDate }. For a week inside a single year this is identical to the
+// old per-column parse, so normal weeks are unchanged.
+function weekColumnDates_(dayRow, titleYear) {
+  const out = {};
+  let currentLabel = '', prevMon = null, yearOff = 0;
+  for (let c = 1; c < (dayRow ? dayRow.length : 0); c++) {
+    if (dayRow[c]) currentLabel = String(dayRow[c]);
+    if (!currentLabel) continue;
+    const parts = currentLabel.trim().split(/\s+/);
+    // Labels are "EEE MMM d" ("Mon Dec 28"); tolerate a missing weekday ("Dec 28").
+    const mon = parts.length >= 3 ? parts[1] : parts[0];
+    const day = parts.length >= 3 ? parts[2] : parts[1];
+    const mi = MONTHS3_.indexOf(String(mon).slice(0, 3).toLowerCase());
+    const dd = Number(day);
+    if (mi < 0 || !dd) continue;
+    if (prevMon !== null && mi < prevMon) yearOff += 1;   // crossed the Dec -> Jan boundary
+    prevMon = mi;
+    out[c] = new Date(Number(titleYear) + yearOff, mi, dd, 12, 0, 0, 0);
+  }
+  return out;
 }
 
 function fullDayName_(dateObj) { return Utilities.formatDate(dateObj, Session.getScriptTimeZone(), "EEEE"); }
