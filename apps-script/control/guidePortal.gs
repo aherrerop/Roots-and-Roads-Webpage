@@ -328,6 +328,7 @@ function doGet(e) {
       case 'setlanemap': out = setLaneMap_(p); break;   // lane-split: set/merge PORTAL_LANE_MAP (staging-open, manager-gated on live)
       case 'refreshstaging': out = refreshStagingToLive_(p); break;   // STAGING-ONLY one-shot (ENV-guarded)
       case 'buildreadmodel': out = requireManagerToken_(p) || buildReadModelFile_(); break;   // manager-gated: expensive rebuild
+      case 'extendavail': out = requireManagerToken_(p) || extendAvailabilityNow_(); break;   // manager-gated: create/extend the availability week tabs out to the month horizon NOW (same work as the weekly trigger; ticks preserved)
       case 'readmodelcheck': out = requireManagerToken_(p) || readModelCheck_(); break;       // manager-gated: file check
       case 'rmset': out = rmSet_(p); break;                            // Stage 2: toggle READMODEL flags (staging only)
       case 'sharedstate': out = sharedStateDiag_(p); break;            // cross-lane shared store: toggle flag + self-test (staging only)
@@ -8547,4 +8548,35 @@ function selfTestReport_(R) {
     (slow.length ? (' | ' + slow.length + ' step(s) OVER ' + PORTAL.SLOW_MS + 'ms') : ''));
   return { pass: R.length - fails.length, fail: fails.length, totalMs: totalMs, slowMs: PORTAL.SLOW_MS,
            slow: slow.map(s => s.name + ' ' + s.ms + 'ms'), fails: fails.map(f => f.name + ': ' + f.detail) };
+}
+
+// Manager-gated: do the availability-sheet maintenance the weekly trigger does, but NOW —
+// create/extend the "Week <N>" tabs out to the month horizon (ASSIGN_CFG.AVAILABILITY_MONTHS_AHEAD),
+// prune months older than the keep window, and refresh each tab's columns. Guide ticks are
+// carried over by rebuildAvailabilityWeekSheet_ (it writes a checkbox TRUE only where that
+// guide already had it). Runs in the web-app context, which IS bound to the Control
+// spreadsheet, so getActiveSpreadsheet() works here (unlike `clasp run`). Returns the tab
+// list per availability file so the caller can confirm the new coverage without opening Drive.
+function extendAvailabilityNow_() {
+  ensureWeekTabs_();          // create the upcoming weeks + prune old ones + clear any stale same-name tab
+  syncAvailabilityFile();     // rebuild each week tab's columns, carrying every existing tick forward
+  // Report the resulting week tabs (name + whether it carries dates) per file.
+  const describe = function (isSf) {
+    try {
+      const ss = availabilityFile_(isSf);
+      if (!ss) return { file: isSf ? 'SF' : '3h', ok: false, note: 'file not found' };
+      const weeks = ss.getSheets()
+        .map(function (s) { return s.getName(); })
+        .filter(function (n) { return isAvailWeekTab_(n); });
+      return { file: isSf ? 'SF' : '3h', ok: true, weekTabCount: weeks.length, weekTabs: weeks };
+    } catch (e) {
+      return { file: isSf ? 'SF' : '3h', ok: false, note: String(e && e.message ? e.message : e) };
+    }
+  };
+  const files = [describe(false)];
+  // Only touch the SF file when SF tours are actually offered (mirrors syncAvailabilityFile).
+  try {
+    if (availabilityRulesFor_(SpreadsheetApp.getActiveSpreadsheet(), true).length) files.push(describe(true));
+  } catch (e) { /* SF optional */ }
+  return { ok: true, ran: 'ensureWeekTabs_ + syncAvailabilityFile', files: files };
 }
