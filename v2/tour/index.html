@@ -62,8 +62,13 @@
           <!-- 3. Subtitle (after the gallery) -->
           <p class="tour-lead">Three of Barcelona's icons in one walk: trace the city from Gaudí's Eixample to the medieval heart of the Old Town, with a local guide in a small group.</p>
 
-          <!-- 4. Loved by English speakers -->
-          <p class="tour-loved"><b>Loved by English speakers</b> — 96% of English-speaking travellers rated this tour 5 stars.</p>
+          <!-- 4. Loved by English speakers (GetYourGuide badge: coral trophy+flame, title, divider, detail) -->
+          <div class="tour-loved">
+            <span class="tl-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/><path d="M12 3.7c1.5 1.4 1.5 2.9.4 3.8-.8.7-.4 1.8.2 2.2-1.6 0-2.7-1-2.7-2.3 0-1.1.8-2.2 2.1-3.7z"/></svg></span>
+            <span class="tl-title">Loved by English speakers</span>
+            <span class="tl-div" aria-hidden="true"></span>
+            <span class="tl-sub">96% of English-speaking travellers rated this tour 5 stars</span>
+          </div>
 
           <!-- 5. Highlights -->
           <section class="tour-block">
@@ -93,12 +98,9 @@
               <li><span class="num">08</span><span><span class="stop">Casa de l'Ardiaca</span> &nbsp;·&nbsp; <span class="dur">5 min</span></span></li>
               <li><span class="num">09</span><span><span class="stop">Plaça Sant Felip Neri</span> &nbsp;·&nbsp; <span class="dur">10 min</span></span></li>
               <li><span class="num">10</span><span><span class="stop">Plaça del Rei</span> &nbsp;·&nbsp; <span class="dur">5 min</span></span></li>
+              <!-- Tour ends: checkered race-flag emoji in the number slot, text styled like a stop (Canva) -->
+              <li class="route-end"><span class="pin"><img class="re-flag" src="/images/revamp/finish-flag.svg" alt="" /></span><span class="stop">Tour ends at Plaça del Rei</span></li>
             </ul>
-            <!-- Tour ends: simple brown line + checkered flag (Canva) -->
-            <div class="route-end">
-              <svg class="re-flag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22V4"/><path d="M5 5h11l-1.5 3L16 11H5"/><path d="M8 5v3M11 5v3M8 8h3"/></svg>
-              <span>Tour ends at Plaça del Rei</span>
-            </div>
           </section>
 
           <!-- Good to know (icons placeholder pending Canva set) -->
@@ -118,24 +120,50 @@
           <form class="book" id="booking-form" novalidate>
             <div class="book-price">From <b>€25</b> per person</div>
 
-            <!-- Guests: adults + children -->
-            <div class="book-field">
+            <!-- Guests: adults + children in one popover (GetYourGuide-style) -->
+            <div class="book-field guest-field" id="guest-field" role="button" tabindex="0" aria-haspopup="true" aria-expanded="false">
               <span class="bf-ic">👤</span>
-              <span class="bf-label">Adults</span>
-              <span class="stepper-ctrl">
-                <button type="button" data-step="adult-dec" aria-label="One fewer adult" disabled>−</button>
-                <span class="count" id="adult-count">1</span>
-                <button type="button" data-step="adult-inc" aria-label="One more adult">+</button>
-              </span>
+              <span class="bf-label" id="guest-label">1 adult</span>
+              <span class="bf-caret">▾</span>
+              <div class="guest-menu" id="guest-menu" hidden>
+                <div class="guest-row">
+                  <span class="guest-row-label">Adults</span>
+                  <span class="stepper-ctrl">
+                    <button type="button" data-step="adult-dec" aria-label="One fewer adult" disabled>−</button>
+                    <span class="count" id="adult-count">1</span>
+                    <button type="button" data-step="adult-inc" aria-label="One more adult">+</button>
+                  </span>
+                </div>
+                <div class="guest-row">
+                  <span class="guest-row-label">Children</span>
+                  <span class="stepper-ctrl">
+                    <button type="button" data-step="child-dec" aria-label="One fewer child" disabled>−</button>
+                    <span class="count" id="child-count">0</span>
+                    <button type="button" data-step="child-inc" aria-label="One more child">+</button>
+                  </span>
+                </div>
+              </div>
             </div>
-            <div class="book-field">
-              <span class="bf-ic">🧒</span>
-              <span class="bf-label">Children</span>
-              <span class="stepper-ctrl">
-                <button type="button" data-step="child-dec" aria-label="One fewer child" disabled>−</button>
-                <span class="count" id="child-count">0</span>
-                <button type="button" data-step="child-inc" aria-label="One more child">+</button>
-              </span>
+
+            <!-- Language (custom dropdown that matches the field styling) -->
+            <div class="book-field lang-field" id="lang-field" role="button" tabindex="0" aria-haspopup="listbox" aria-expanded="false">
+              <span class="bf-ic">🗛</span>
+              <span class="bf-label" id="lang-label">English</span>
+              <span class="bf-caret">▾</span>
+              <select id="tour_language" name="language" aria-label="Tour language" hidden>
+                <option value="English" selected>English</option>
+                <option value="German">German</option>
+                <option value="Spanish">Spanish</option>
+                <option value="Italian">Italian</option>
+                <option value="French">French</option>
+              </select>
+              <ul class="lang-menu" id="lang-menu" role="listbox" hidden>
+                <li role="option" data-lang="English">English</li>
+                <li role="option" data-lang="German">German</li>
+                <li role="option" data-lang="Spanish">Spanish</li>
+                <li role="option" data-lang="Italian">Italian</li>
+                <li role="option" data-lang="French">French</li>
+              </ul>
             </div>
 
             <!-- Select date (opens the calendar) -->
@@ -145,58 +173,26 @@
               <span class="bf-caret">▾</span>
             </button>
 
-            <!-- Language -->
-            <div class="book-field">
-              <span class="bf-ic">🗛</span>
-              <select id="tour_language" name="language" aria-label="Tour language">
-                <option value="English" selected>English</option>
-                <option value="German">German</option>
-                <option value="Spanish">Spanish</option>
-                <option value="Italian">Italian</option>
-                <option value="French">French</option>
-              </select>
-              <span class="bf-caret">▾</span>
+            <!-- Chosen time (appears after a time is picked) sits beside the private-tour toggle -->
+            <div class="book-row2">
+              <button type="button" class="bo-time" id="bo-time-box" hidden>
+                <span class="bf-ic">🕑</span>
+                <span id="bo-time-label"></span>
+              </button>
+              <label class="bo-private"><input type="checkbox" id="book-private" /> Private tour</label>
             </div>
 
-            <button type="button" class="btn-blue" id="check-availability">Check availability</button>
+            <!-- Live total: visible from the start, updates with guests + options -->
+            <div class="bo-price">
+              <div class="bo-total-row"><span class="bo-lab">Total</span><span class="bo-total" id="bo-total">€25.00</span></div>
+              <p class="bo-break" id="bo-break"><span>1 adult</span> · All taxes and fees included</p>
+            </div>
+
+            <!-- Continue stays visible at all times -->
+            <button type="submit" class="btn-blue" id="book-continue">Continue</button>
 
             <div class="book-cancel"><span class="bc-ic">✓</span><span><b>Free cancellation</b> — cancel up to 24 hours in advance for a full refund</span></div>
-
-            <!-- Calendar popover -->
-            <div class="book-cal" id="book-cal" hidden>
-              <div class="cal-head">
-                <button type="button" id="rr-cal-prev" aria-label="Previous month">‹</button>
-                <span class="mon" id="rr-cal-title">—</span>
-                <button type="button" id="rr-cal-next" aria-label="Next month">›</button>
-              </div>
-              <div class="cal-weekdays"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
-              <div class="cal-grid" id="rr-cal-grid"></div>
-            </div>
-
-            <!-- Options box (appears once a date is chosen) -->
-            <div class="book-options" id="book-options" hidden>
-              <div class="bo-date" id="bo-date"></div>
-              <p class="bo-times-label">Select a starting time</p>
-              <div class="slots" id="tour-time-options"></div>
-
-              <label class="bo-private"><input type="checkbox" id="book-private" /> Private tour</label>
-
-              <div class="bo-price">
-                <div class="bo-total-row"><span class="bo-lab">Total</span><span class="bo-total" id="bo-total">€25.00</span></div>
-                <p class="bo-break" id="bo-break"><span>1 participant</span> · All taxes and fees included</p>
-              </div>
-
-              <button type="submit" class="btn-blue" id="book-continue">Continue</button>
-
-              <div class="book-contact" id="book-contact" hidden>
-                <input type="text" name="name" placeholder="Full name" />
-                <input type="email" name="email" placeholder="Email" />
-                <input type="tel" name="phone" placeholder="Phone" />
-              </div>
-
-              <div class="book-cancel"><span class="bc-ic">✓</span><span>Free cancellation up to 24 hours before the tour</span></div>
-              <p class="book-msg" id="book-msg" role="status"></p>
-            </div>
+            <p class="book-msg" id="book-msg" role="status"></p>
 
             <input type="hidden" id="tour_date" name="tour_date" />
             <input type="hidden" id="tour_time" name="tour_time" />
@@ -209,13 +205,13 @@
         <h2 class="section-label">What travelers loved</h2>
         <div class="review-summary">
           <div class="rs-score">
-            <div class="rs-num">4.8<span>/5</span></div>
+            <div class="rs-num">4.9<span>/5</span></div>
             <div class="rs-stars" aria-hidden="true">★★★★★</div>
             <div class="rs-count">Based on 418 reviews</div>
           </div>
           <div class="rs-bars">
             <div class="rs-bar"><span class="rs-cat">Guide</span><span class="rs-track"><span class="rs-fill" style="width:98%"></span></span><span class="rs-val">4.9</span></div>
-            <div class="rs-bar"><span class="rs-cat">Value for money</span><span class="rs-track"><span class="rs-fill" style="width:94%"></span></span><span class="rs-val">4.7</span></div>
+            <div class="rs-bar"><span class="rs-cat">Value for money</span><span class="rs-track"><span class="rs-fill" style="width:98%"></span></span><span class="rs-val">4.9</span></div>
             <div class="rs-bar"><span class="rs-cat">Comfortable pace</span><span class="rs-track"><span class="rs-fill" style="width:96%"></span></span><span class="rs-val">4.8</span></div>
             <div class="rs-bar"><span class="rs-cat">Guide clarity</span><span class="rs-track"><span class="rs-fill" style="width:98%"></span></span><span class="rs-val">4.9</span></div>
           </div>
@@ -224,45 +220,41 @@
         <div class="reviews-carousel">
           <div class="reviews-track">
             <article class="review-card">
-              <div class="review-head"><span class="review-avatar">A</span><span class="review-id"><span class="review-name">Alireza <span class="review-country">· Iran</span></span><span class="review-meta">1 review</span></span></div>
+              <div class="review-head"><span class="review-avatar">A</span><span class="review-id"><span class="review-name">Alireza</span></span></div>
               <div class="review-sub">Travelled solo · May 2026</div>
               <div class="stars" aria-hidden="true">★★★★★</div>
               <p>The tour guide was amazing and funny, and I really enjoyed the experience. We saw everything we hoped for and learned so much about the city's history along the way.</p>
             </article>
             <article class="review-card">
-              <div class="review-head"><span class="review-avatar">M</span><span class="review-id"><span class="review-name">Mike <span class="review-country">· United States</span></span><span class="review-meta">2 reviews</span></span></div>
+              <div class="review-head"><span class="review-avatar">M</span><span class="review-id"><span class="review-name">Mike</span></span></div>
               <div class="review-sub">Travelled solo · May 2026</div>
               <div class="stars" aria-hidden="true">★★★★★</div>
               <p>Great tour covering all the must-see spots of Barcelona! Our guide was knowledgeable and the small group made it easy to ask questions. Highly recommend.</p>
             </article>
             <article class="review-card">
-              <div class="review-head"><span class="review-avatar">S</span><span class="review-id"><span class="review-name">Sophie <span class="review-country">· France</span></span><span class="review-meta">1 review</span></span></div>
+              <div class="review-head"><span class="review-avatar">S</span><span class="review-id"><span class="review-name">Sophie</span></span></div>
               <div class="review-sub">Travelled as a couple · April 2026</div>
               <div class="stars" aria-hidden="true">★★★★★</div>
               <p>A perfect introduction to Barcelona. We loved how the walk connected Gaudí's buildings to the old town — it all made sense by the end. The pace was relaxed and friendly.</p>
             </article>
             <article class="review-card">
-              <div class="review-head"><span class="review-avatar">L</span><span class="review-id"><span class="review-name">Luca <span class="review-country">· Italy</span></span><span class="review-meta">3 reviews</span></span></div>
+              <div class="review-head"><span class="review-avatar">L</span><span class="review-id"><span class="review-name">Luca</span></span></div>
               <div class="review-sub">Travelled with family · April 2026</div>
               <div class="stars" aria-hidden="true">★★★★★</div>
               <p>Our kids stayed engaged the whole time, which says a lot! The guide adapted the stories for them. Three landmarks in one morning without ever feeling rushed.</p>
             </article>
             <article class="review-card">
-              <div class="review-head"><span class="review-avatar">N</span><span class="review-id"><span class="review-name">Nadia <span class="review-country">· Germany</span></span><span class="review-meta">5 reviews</span></span></div>
+              <div class="review-head"><span class="review-avatar">N</span><span class="review-id"><span class="review-name">Nadia</span></span></div>
               <div class="review-sub">Travelled as a couple · March 2026</div>
               <div class="stars" aria-hidden="true">★★★★★</div>
               <p>Brilliant from start to finish. Clear explanations, great walking route, and genuine local tips we used for the rest of our trip. Worth every minute.</p>
             </article>
             <article class="review-card">
-              <div class="review-head"><span class="review-avatar">J</span><span class="review-id"><span class="review-name">James <span class="review-country">· United Kingdom</span></span><span class="review-meta">2 reviews</span></span></div>
+              <div class="review-head"><span class="review-avatar">J</span><span class="review-id"><span class="review-name">James</span></span></div>
               <div class="review-sub">Travelled solo · March 2026</div>
               <div class="stars" aria-hidden="true">★★★★★</div>
               <p>Exactly what I wanted — the big sights plus the stories behind them, at a comfortable pace. Our guide clearly loves the city and it shows.</p>
             </article>
-          </div>
-          <div class="reviews-arrows">
-            <button class="reviews-arrow-left" aria-label="Previous reviews">‹</button>
-            <button class="reviews-arrow-right" aria-label="More reviews">›</button>
           </div>
         </div>
       </section>
@@ -298,6 +290,31 @@
     <div class="lightbox-thumbs"></div>
   </div>
 
+  <!-- Full-screen calendar overlay (GetYourGuide-style, two months at once) -->
+  <div class="cal-modal" id="cal-modal" hidden>
+    <div class="cal-modal-backdrop" data-cal-close></div>
+    <div class="cal-modal-panel" role="dialog" aria-modal="true" aria-label="Choose a date">
+      <button type="button" class="cal-modal-close" data-cal-close aria-label="Close">&times;</button>
+      <button type="button" class="cal-arrow cal-arrow-prev" id="rr-cal-prev" aria-label="Previous month">&larr;</button>
+      <button type="button" class="cal-arrow cal-arrow-next" id="rr-cal-next" aria-label="Next month">&rarr;</button>
+      <div class="cal-months" id="cal-months"></div>
+      <div class="cal-times" id="cal-times" hidden>
+        <p class="cal-times-title" id="cal-times-title">Select a time</p>
+        <div class="slots" id="tour-time-options"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Secure card payment, embedded on-page (no redirect to Stripe's site) -->
+  <div class="checkout-modal" id="checkout-modal" hidden>
+    <div class="checkout-backdrop" data-co-close></div>
+    <div class="checkout-panel" role="dialog" aria-modal="true" aria-label="Secure payment">
+      <button type="button" class="checkout-close" data-co-close aria-label="Close">&times;</button>
+      <div id="checkout-embed"><!-- Stripe embedded checkout mounts here --></div>
+    </div>
+  </div>
+
+  <script src="https://js.stripe.com/v3/"></script>
   <script src="/v2/js/booking.js" defer></script>
   <script src="/v2/js/ui.js" defer></script>
 </body>

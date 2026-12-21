@@ -57,8 +57,8 @@
   --fs-nav:         .82rem;   /* nav links */
 
   /* ============ HEADING SIZES ============ (Ctrl+F: HEADING SIZES) */
-  --fs-hero-title:    clamp(3rem, 7.4vw, 5.4rem);  /* "Roots & Roads" */
-  --fs-hero-tagline:  clamp(.95rem, 1.7vw, 1.15rem); /* "Trace the past…" */
+  --fs-hero-title:    clamp(2.4rem, 7.5vw, 6rem);   /* "Roots & Roads" */
+  --fs-hero-tagline:  clamp(1rem, 1.9vw, 1.5rem);   /* "Trace the past…" (Canva size) */
   --fs-tour-title:    clamp(1.9rem, 4vw, 2.8rem);  /* tour page H1 */
   --fs-serif-head:    clamp(1.9rem, 3.6vw, 2.7rem);/* "Rooted in History…" */
   --fs-section-label: 1rem;                        /* HIGHLIGHTS / THE ROUTE labels */
@@ -75,11 +75,11 @@
   --space-section:  clamp(48px, 7vw, 88px);        /* top/bottom padding of a .section */
 
   /* ============ HERO ============ (Ctrl+F: HERO) */
-  --hero-pad-top:     clamp(32px, 4vw, 58px);      /* navy above the hero content */
+  --hero-pad-top:     clamp(44px, 5vw, 68px);      /* blue margin ABOVE the photo = banner height */
   --hero-photo-h:     clamp(360px, 42vw, 520px);   /* height of the right-hand hero image */
   --hero-title-gap:   16px;                        /* gap: title -> tagline */
-  --hero-tagline-gap: clamp(44px, 7vw, 120px);     /* gap: tagline -> nav row */
-  --hero-nav-space:   var(--topbar-h);             /* navy margin below nav = banner height */
+  --hero-tagline-gap: clamp(10px, 1.5vw, 16px);    /* gap: hero text -> nav row */
+  --hero-nav-space:   clamp(6px, 1vw, 10px);       /* blue below nav (photo-bottom -> blue-bottom = banner height) */
 
   /* ============ TOP BAR / BANNER ============ */
   --topbar-h:        68px;                         /* sticky nav banner height (all tabs) */
@@ -194,7 +194,7 @@ a { color: inherit; }
   box-shadow: 0 2px 14px rgba(8,24,40,.18);
 }
 .topbar .nav { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; min-height: var(--topbar-h); }
-.topbar .nav-links { grid-column: 2; justify-self: center; }
+.topbar .nav-links { grid-column: 1; justify-self: start; }
 .topbar .nav-lang { grid-column: 3; justify-self: end; }
 .topbar .nav-toggle { grid-column: 3; justify-self: end; display: none; }
 .topbar--auto { transform: translateY(-100%); transition: transform .32s var(--ease); }
@@ -206,24 +206,29 @@ a { color: inherit; }
    Branding left, sharp-cornered photo right (NOT full height), nav at
    the base, navy margin below = banner height.
    ============================================================ */
-.hero { background: linear-gradient(158deg, #17496f 0%, var(--color-navy) 56%, var(--color-navy-dark) 100%); color: var(--color-cream); }
+.hero { background: linear-gradient(158deg, #17496f 0%, var(--color-navy) 65%); color: var(--color-cream); }
 .hero .container { padding-top: var(--hero-pad-top); padding-bottom: var(--hero-nav-space); }
 .hero-grid {
   display: grid; grid-template-columns: 1.04fr .96fr;
   gap: clamp(26px, 4vw, 56px); align-items: stretch;
 }
-.hero-left { display: flex; flex-direction: column; justify-content: flex-start; }
+/* Text column is the photo's height; each line is anchored to a fraction of it:
+   eyebrow near the top, title just above centre, slogan at ~3/4. */
+.hero-left { position: relative; height: var(--hero-photo-h); }
 .hero-kicker {
+  position: absolute; top: 9%; left: 0; right: 0;
   font-family: var(--font-display); font-weight: 500;
   letter-spacing: .22em; text-transform: uppercase;
-  font-size: var(--fs-eyebrow); opacity: .82; margin: 0 0 14px;
+  font-size: clamp(.72rem, 1.05vw, .92rem); opacity: .82; margin: 0;
 }
 .hero-title {
+  position: absolute; top: 28%; left: 0; right: 0;
   font-family: var(--font-display); font-weight: 600;
   font-size: var(--fs-hero-title); line-height: .92;
-  letter-spacing: -.01em; margin: 0 0 var(--hero-title-gap);
+  letter-spacing: -.01em; margin: 0;
 }
 .hero-tagline {
+  position: absolute; top: 73%; left: 0; right: 0;
   font-family: var(--font-display); font-weight: 600;
   text-transform: uppercase; letter-spacing: .05em;
   font-size: var(--fs-hero-tagline); opacity: .95; margin: 0;
@@ -231,12 +236,10 @@ a { color: inherit; }
 /* Sharp-cornered photo, fixed height (does not fill to the bottom) */
 .hero-photo { overflow: hidden; height: var(--hero-photo-h); align-self: start; }
 .hero-photo img { width: 100%; height: 100%; object-fit: cover; }
-/* Nav row sits below the grid, full width; navy margin below it */
-.hero-nav {
-  margin-top: var(--hero-tagline-gap);
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 18px 32px; flex-wrap: wrap;
-}
+/* Primary nav: one navy banner at full banner height (same as the other tabs).
+   Sits at the bottom of the hero at rest; sticks to the top on scroll. */
+.hero-nav { position: sticky; top: 0; z-index: 60; background: var(--color-navy); box-shadow: 0 2px 14px rgba(8,24,40,.18); }
+.hero-nav-inner { display: flex; align-items: center; justify-content: space-between; gap: 18px 32px; min-height: var(--topbar-h); }
 
 /* ============================================================
    HOME — GALLERY (wide banner + larger square trio) + lightbox
@@ -283,6 +286,8 @@ a { color: inherit; }
    ============================================================ */
 .tour-title { font-family: var(--font-display); font-weight: 700; color: var(--color-navy); font-size: var(--fs-tour-title); margin: 0 0 clamp(22px,3vw,30px); line-height: 1.08; letter-spacing: -.01em; }
 .tour-grid { display: grid; grid-template-columns: 1.6fr .9fr; gap: var(--gap-grid); align-items: start; }
+/* Let the booking column span the full row height so the sticky card can travel as you scroll */
+.tour-grid > aside { align-self: stretch; }
 
 /* Tour gallery (preview: main + four thumbs). No arrows. Click = expanded gallery. */
 .tour-gallery-main { border-radius: var(--radius); overflow: hidden; aspect-ratio: var(--gallery-main-ratio); cursor: zoom-in; }
@@ -292,8 +297,13 @@ a { color: inherit; }
 
 /* Subtitle (after the gallery) + "Loved by" line + highlights */
 .tour-lead { font-family: var(--font-serif); font-style: italic; color: var(--color-navy); font-size: 1.2rem; max-width: 760px; line-height: 1.5; margin: clamp(22px,3vw,30px) 0 0; }
-.tour-loved { margin: 18px 0 0; font-size: 1rem; color: var(--color-text); }
-.tour-loved b { color: var(--color-navy); }
+/* GetYourGuide "Loved by…" badge: coral trophy+flame icon, bold title, divider, grey detail, in a bordered box */
+.tour-loved { display: inline-flex; align-items: center; gap: 11px; margin: 22px 0 0; padding: 17px 24px; background: var(--color-white); border: 1px solid var(--color-line-soft); border-radius: 16px; box-shadow: 0 2px 10px rgba(16,58,92,.05); }
+.tour-loved .tl-ic { flex: none; color: #f15a29; display: grid; place-items: center; margin-right: 6px; }
+.tour-loved .tl-ic svg { width: 30px; height: 30px; }
+.tour-loved .tl-title { font-family: var(--font-display); font-weight: 700; color: var(--color-navy); font-size: .97rem; white-space: nowrap; }
+.tour-loved .tl-div { width: 1px; align-self: stretch; margin: 4px 0; background: var(--color-line-soft); }
+.tour-loved .tl-sub { color: var(--color-muted); font-size: .87rem; white-space: nowrap; }
 .tour-block { margin-top: var(--space-block); }
 
 /* Highlights — bigger bold navy, two columns, no decorations */
@@ -311,9 +321,9 @@ a { color: inherit; }
 .route .transit { color: var(--color-muted); font-style: italic; }
 .route .pin { min-width: 26px; }
 .route-start .stop { color: var(--color-brown); }
-/* "Tour ends at Plaça del Rei": simple brown line + checkered flag (no box) */
-.route-end { display: flex; align-items: center; gap: 12px; margin-top: 18px; font-family: var(--font-display); font-weight: 700; font-size: 1.12rem; color: var(--color-brown); }
-.route-end .re-flag { width: 24px; height: 24px; flex: none; }
+/* Tour-ends row: a normal stop row (checkered-flag icon in the number slot); no trailing hairline */
+.route li.route-end { border-bottom: 0; align-items: center; }
+.route-end .re-flag { width: 22px; height: 22px; display: block; }
 
 /* Good to know — simple round navy icons (placeholder pending Canva set) */
 .gtk { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 48px; max-width: 680px; }
@@ -326,15 +336,36 @@ a { color: inherit; }
    Reuses the live availability endpoint (see booking.js).
    ============================================================ */
 .book { background: var(--book-bg); border: 1px solid var(--color-grey-line); border-radius: var(--book-radius); padding: var(--book-pad); position: sticky; top: calc(var(--topbar-h) + 16px); max-width: var(--book-maxw); margin-left: auto; box-shadow: var(--shadow-sm); }
-.book-price { font-size: 1rem; color: var(--color-text); margin: 2px 0 14px; }
+.book-price { font-size: 1rem; color: var(--color-text); margin: 0 0 14px; }
 .book-price b { font-family: var(--font-display); font-weight: 700; font-size: 1.5rem; color: var(--color-navy); }
 
 /* Grey selector fields (adult, children, date, language) — all identical */
-.book-field { display: flex; align-items: center; gap: 10px; width: 100%; background: var(--book-field); border: 1px solid transparent; border-radius: 10px; padding: 11px 14px; margin-bottom: 10px; font: inherit; color: var(--color-navy); cursor: pointer; text-align: left; }
+.book-field { display: flex; align-items: center; gap: 10px; width: 100%; background: var(--book-field); border: 1px solid transparent; border-radius: 10px; padding: 11px 14px; margin-bottom: 8px; font: inherit; color: var(--color-navy); cursor: pointer; text-align: left; }
+/* keep the hidden attribute winning over display:flex (children stays gone until adults change) */
+.book-field[hidden] { display: none; }
 .book-field .bf-ic { font-size: 1.05rem; display: inline-flex; width: 20px; }
 .book-field .bf-label { flex: 1; font-weight: 600; }
 .book-field .bf-caret { color: var(--color-muted); font-size: .8rem; }
 .book-field select { flex: 1; border: 0; background: none; font: inherit; font-weight: 600; color: var(--color-navy); cursor: pointer; outline: none; appearance: none; }
+
+/* Language: custom dropdown that extends the field with the same outline, font and colour */
+.lang-field { position: relative; }
+.lang-field[aria-expanded="true"] { background: var(--color-white); box-shadow: 0 0 0 1px var(--color-grey-line) inset; }
+.lang-field[aria-expanded="true"] .bf-caret { transform: rotate(180deg); }
+.lang-menu { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 60; margin: 0; padding: 6px; list-style: none; background: var(--book-field); border: 1px solid var(--color-grey-line); border-radius: 10px; box-shadow: 0 10px 28px rgba(16,58,92,.14); }
+.lang-menu[hidden] { display: none; }
+.lang-menu li { padding: 10px 12px; border-radius: 8px; font: inherit; font-weight: 600; color: var(--color-navy); cursor: pointer; }
+.lang-menu li:hover, .lang-menu li.sel { background: var(--color-white); }
+
+/* Guests: adults + children share one popover (they appear/disappear together) */
+.guest-field { position: relative; }
+.guest-field[aria-expanded="true"] { background: var(--color-white); box-shadow: 0 0 0 1px var(--color-grey-line) inset; }
+.guest-field[aria-expanded="true"] .bf-caret { transform: rotate(180deg); }
+.guest-menu { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 60; padding: 2px 14px; background: var(--book-field); border: 1px solid var(--color-grey-line); border-radius: 10px; box-shadow: 0 10px 28px rgba(16,58,92,.14); }
+.guest-menu[hidden] { display: none; }
+.guest-row { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; }
+.guest-row + .guest-row { border-top: 1px solid var(--color-grey-line); }
+.guest-row-label { font-weight: 600; color: var(--color-navy); }
 /* stepper controls inside a field */
 .stepper-ctrl { display: flex; align-items: center; gap: 12px; }
 .stepper-ctrl button { width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid var(--color-navy); background: var(--color-white); color: var(--color-navy); font-size: 1.1rem; line-height: 1; cursor: pointer; display: grid; place-items: center; transition: background .15s var(--ease), color .15s var(--ease); }
@@ -346,37 +377,66 @@ a { color: inherit; }
 .book-cancel .bc-ic { color: var(--color-green); font-weight: 700; flex: none; }
 .book-cancel b { color: var(--color-navy); }
 
-/* Calendar popover (hidden until Select date / Check availability) */
-.book-cal { background: var(--color-white); border: 1px solid var(--color-grey-line); border-radius: 12px; padding: 10px; margin-top: 10px; }
-.book-cal[hidden] { display: none; }
-.cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-.cal-head button { background: none; border: 0; cursor: pointer; color: var(--color-navy); font-size: 1.2rem; padding: 2px 12px; border-radius: 8px; line-height: 1; }
-.cal-head button:hover:not(:disabled) { background: var(--color-cream-2); }
-.cal-head button:disabled { opacity: .3; cursor: not-allowed; }
-.cal-head .mon { font-family: var(--font-display); font-weight: 600; color: var(--color-navy); font-size: .95rem; }
-.cal-weekdays { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; margin-bottom: 2px; }
-.cal-weekdays span { color: var(--color-muted); font-weight: 600; font-size: .62rem; padding: 4px 0; }
-.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
-.cal-grid button { aspect-ratio: 1; border: 1px solid transparent; border-radius: 9px; background: none; color: var(--color-navy); font-size: .86rem; cursor: pointer; transition: background .15s var(--ease); display: grid; place-items: center; }
+/* Full-screen calendar overlay (GetYourGuide-style, two months at once) */
+body.cal-open { overflow: hidden; }
+.cal-modal[hidden] { display: none; }
+.cal-modal { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 20px; }
+.cal-modal-backdrop { position: absolute; inset: 0; background: rgba(10, 30, 50, .55); }
+
+/* Embedded Stripe checkout overlay (on-page, no redirect) */
+.checkout-modal { position: fixed; inset: 0; z-index: 210; display: flex; padding: 20px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.checkout-modal[hidden] { display: none; }
+.checkout-backdrop { position: fixed; inset: 0; background: rgba(10, 30, 50, .55); }
+/* margin:auto centres the panel when it fits and keeps its TOP reachable (scrollable)
+   when it's taller than the screen — so the Stripe "Loading payment method" state and
+   the panel top are never clipped below the fold on short / mobile screens. */
+.checkout-panel { position: relative; margin: auto; background: var(--color-white); border-radius: 18px; padding: clamp(18px, 2.4vw, 30px); width: min(540px, 100%); box-shadow: 0 30px 80px rgba(8, 24, 40, .35); }
+.checkout-close { position: absolute; top: 12px; right: 16px; background: none; border: 0; font-size: 1.7rem; line-height: 1; color: var(--color-navy); cursor: pointer; z-index: 1; }
+.cal-modal-panel { position: relative; background: var(--color-white); border-radius: 18px; padding: clamp(24px, 3vw, 40px); width: min(860px, 100%); max-height: 88vh; overflow: auto; box-shadow: 0 30px 80px rgba(8, 24, 40, .35); }
+.cal-modal-close { position: absolute; top: 14px; right: 18px; background: none; border: 0; font-size: 1.7rem; line-height: 1; color: var(--color-navy); cursor: pointer; }
+.cal-arrow { position: absolute; top: clamp(26px, 3vw, 42px); width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--color-grey-line); background: var(--color-white); color: var(--color-navy); font-size: 1.1rem; cursor: pointer; display: grid; place-items: center; transition: background .15s var(--ease); }
+.cal-arrow:hover:not(:disabled) { background: var(--color-cream-2); }
+.cal-arrow:disabled { opacity: .3; cursor: not-allowed; }
+.cal-arrow-prev { left: clamp(18px, 2.5vw, 30px); }
+.cal-arrow-next { right: clamp(56px, 6vw, 68px); }
+
+.cal-months { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(22px, 4vw, 48px); margin-top: 6px; }
+.cal-month-title { text-align: center; font-family: var(--font-display); font-weight: 600; color: var(--color-navy); font-size: 1.05rem; margin-bottom: 12px; }
+
+.cal-weekdays { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; margin-bottom: 4px; }
+.cal-weekdays span { color: var(--color-muted); font-weight: 600; font-size: .68rem; padding: 4px 0; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+.cal-grid button { aspect-ratio: 1; border: 1px solid transparent; border-radius: 10px; background: none; color: var(--color-navy); font-size: .95rem; cursor: pointer; transition: background .15s var(--ease); display: grid; place-items: center; }
 .cal-grid button.is-open:hover { background: var(--color-tan); }
 .cal-grid button.is-closed, .cal-grid button.is-past { color: #c7ccd1; cursor: not-allowed; }
 .cal-grid button.is-blank { cursor: default; visibility: hidden; }
 .cal-grid button.sel { background: var(--color-navy); color: #fff; font-weight: 600; }
 .cal-loading { text-align: center; color: var(--color-muted); font-size: .82rem; padding: 8px 0 2px; }
 
-/* Options box (appears below once a date is chosen) */
-.book-options { margin-top: 12px; border-top: 1px solid var(--color-grey-line); padding-top: 14px; }
-.book-options[hidden] { display: none; }
-.bo-date { font-family: var(--font-display); font-weight: 600; color: var(--color-navy); margin-bottom: 10px; }
-.bo-times-label { font-size: .8rem; color: var(--color-muted); margin: 0 0 8px; }
+/* Times inside the overlay (appear once a day is picked) */
+.cal-times { margin-top: 24px; border-top: 1px solid var(--color-grey-line); padding-top: 20px; }
+.cal-times[hidden] { display: none; }
+.cal-times-title { font-family: var(--font-display); font-weight: 600; color: var(--color-navy); margin: 0 0 14px; text-align: center; }
+.cal-times .slots { justify-content: center; }
+
+@media (max-width: 720px) {
+  .cal-months { grid-template-columns: 1fr; gap: 26px; }
+}
+
+/* Start-time buttons (shown inside the calendar overlay) */
 .slots { display: flex; flex-wrap: wrap; gap: 10px; }
 .slot { border: 1.5px solid var(--color-grey-line); background: var(--color-white); border-radius: 10px; padding: 8px 16px; cursor: pointer; color: var(--color-navy); font-weight: 600; font-size: .9rem; transition: border-color .15s var(--ease), background .15s var(--ease); }
 .slot:hover:not(:disabled) { border-color: var(--color-blue); }
 .slot.sel { border-color: var(--color-blue); background: var(--color-blue); color: #fff; }
 .slot:disabled { opacity: .5; cursor: not-allowed; text-decoration: line-through; }
 .slot-placeholder { color: var(--color-muted); font-size: .86rem; }
-/* private tick */
-.bo-private { display: flex; align-items: center; gap: 10px; font-size: .92rem; color: var(--color-navy); font-weight: 600; margin: 14px 0; cursor: pointer; }
+/* chosen-time box + private tick share one row (saves a row vs. stacking) */
+.book-row2 { display: flex; align-items: center; gap: 10px; margin: 12px 0; }
+.bo-time { display: inline-flex; align-items: center; gap: 7px; background: var(--book-field); border: 1px solid transparent; border-radius: 9px; padding: 8px 13px; font: inherit; font-size: .92rem; font-weight: 700; color: var(--color-navy); cursor: pointer; }
+.bo-time[hidden] { display: none; }
+.bo-time .bf-ic { font-size: 1.05rem; }
+.bo-private { display: flex; align-items: center; gap: 10px; font-size: .92rem; color: var(--color-navy); font-weight: 600; margin: 0; cursor: pointer; }
+.bo-time:not([hidden]) + .bo-private { margin-left: auto; }   /* when a time shows, push the tick to the right */
 .bo-private input { width: 17px; height: 17px; accent-color: var(--color-blue); }
 /* price breakdown */
 .bo-price { border-top: 1px solid var(--color-grey-line); padding-top: 12px; margin-top: 12px; }
@@ -385,13 +445,9 @@ a { color: inherit; }
 .bo-total-row .bo-total { font-family: var(--font-display); font-weight: 700; font-size: 1.4rem; color: var(--color-navy); }
 .bo-break { color: var(--color-muted); font-size: .8rem; margin: 4px 0 0; }
 .bo-break span { color: var(--color-text); }
-.book-options .btn-blue { margin-top: 14px; }
-/* contact fields (revealed on Continue) */
-.book-contact { margin-top: 14px; display: grid; gap: 10px; }
-.book-contact[hidden] { display: none; }
-.book-contact input { font: inherit; padding: 11px 13px; border: 1.5px solid var(--color-grey-line); border-radius: 10px; background: var(--color-white); color: var(--color-text); }
-.book-contact input:focus { outline: none; border-color: var(--color-blue); }
+#book-continue { margin-top: 14px; }
 .book-msg { font-size: .88rem; margin: 10px 0 0; text-align: center; }
+.book-msg:empty { display: none; }
 .book-msg.ok { color: var(--color-green); }
 .book-msg.err { color: #c0392b; }
 
@@ -419,17 +475,10 @@ a { color: inherit; }
 .review-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 .review-avatar { width: 44px; height: 44px; border-radius: 50%; background: var(--color-tan); color: var(--color-navy); display: grid; place-items: center; font-family: var(--font-display); font-weight: 600; font-size: 1.05rem; flex: none; }
 .review-id { flex: 1; }
-/* Name + country together on one line (no gap) */
 .review-name { font-weight: 600; color: var(--color-navy); line-height: 1.2; }
-.review-name .review-country { font-weight: 400; color: var(--color-muted); font-size: .92em; }
-.review-meta { font-size: .8rem; color: var(--color-muted); }
 .review-sub { font-size: .8rem; color: var(--color-muted); margin: 2px 0 8px; }
 .review-card .stars { color: var(--color-gold); letter-spacing: 3px; font-size: .95rem; }
 .review-card p { margin: 6px 0 0; color: var(--color-text); font-size: .97rem; line-height: 1.6; }
-.reviews-arrows { display: flex; gap: 10px; justify-content: flex-end; margin-top: 10px; }
-.reviews-arrows button { width: 42px; height: 42px; border-radius: 50%; border: 1.5px solid var(--color-navy); background: var(--color-white); color: var(--color-navy); font-size: 1.2rem; cursor: pointer; transition: background .15s var(--ease), color .15s var(--ease); }
-.reviews-arrows button:hover:not(:disabled) { background: var(--color-navy); color: #fff; }
-.reviews-arrows button:disabled { opacity: .3; cursor: not-allowed; }
 
 /* ============================================================
    CONTACT PAGE (propapropteu-style: clean lines, underline inputs)
@@ -486,11 +535,17 @@ a { color: inherit; }
    ============================================================ */
 @media (max-width: 880px) {
   .hero-grid { grid-template-columns: 1fr; gap: 0; }
-  .hero-left { order: 1; padding-top: 24px; }
+  .hero-left { order: 1; padding-top: 24px; position: static; height: auto; }
+  .hero-kicker, .hero-title, .hero-tagline { position: static; }
+  .hero-kicker { margin: 0 0 12px; }
+  .hero-title { margin: 0 0 var(--hero-title-gap); }
+  .hero-tagline { margin: 10px 0 0; }
   .hero-photo { order: 0; height: clamp(240px, 56vw, 360px); }
-  .hero-nav { margin-top: 24px; }
   .tour-grid { grid-template-columns: 1fr; }
-  .book { position: static; max-width: none; margin: 8px 0 0; }
+  /* phone: give the booking its own full-screen area and centre the box in it,
+     so the gap above (to the banner) and below (to the screen bottom) match */
+  .tour-grid > aside { align-self: auto; min-height: calc(100vh - var(--topbar-h)); display: flex; flex-direction: column; justify-content: center; }
+  .book { position: static; max-width: none; margin: 0; }
   .contact-grid { grid-template-columns: 1fr; }
   .review-summary { grid-template-columns: 1fr; gap: 24px; }
   .rs-bar { grid-template-columns: 120px 1fr 34px; }
@@ -506,6 +561,13 @@ a { color: inherit; }
   .card-trio { grid-template-columns: 1fr; }
   .tour-thumbs { grid-template-columns: repeat(2, 1fr); }
   .highlights, .gtk, .cf-two { grid-template-columns: 1fr; }
-  .hero-nav { gap: 14px 22px; }
+  .hero-nav-inner { gap: 14px 22px; }
   .review-card { flex-basis: 85%; }
+}
+/* "Loved by" badge: below desktop width the column is too narrow for one line,
+   so drop the detail to its own line (hide the divider) instead of double-wrapping. */
+@media (max-width: 1199px) {
+  .tour-loved { flex-wrap: wrap; column-gap: 10px; row-gap: 3px; }
+  .tour-loved .tl-div { display: none; }
+  .tour-loved .tl-sub { flex-basis: 100%; white-space: normal; }
 }
