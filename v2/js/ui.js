@@ -20,16 +20,29 @@
     barObserver.observe(heroNav);
   }
 
-  /* ---- Mobile nav toggle ----------------------------------- */
-  document.querySelectorAll(".nav-toggle").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      var links = btn.closest(".nav").querySelector(".nav-links");
-      if (links) {
-        var open = links.classList.toggle("open");
-        btn.setAttribute("aria-expanded", open ? "true" : "false");
-      }
+  /* ---- Language dropdown (phones) -------------------------- */
+  // On phones the languages collapse to a single "EN v" button; tapping it
+  // opens the list. Tapping anywhere else (or another trigger) closes it.
+  var langToggles = document.querySelectorAll(".lang-toggle");
+  function closeLangMenus(except) {
+    document.querySelectorAll(".nav-lang.open").forEach(function (w) {
+      if (w === except) return;
+      w.classList.remove("open");
+      var b = w.querySelector(".lang-toggle");
+      if (b) b.setAttribute("aria-expanded", "false");
+    });
+  }
+  langToggles.forEach(function (btn) {
+    btn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var wrap = btn.closest(".nav-lang");
+      if (!wrap) return;
+      closeLangMenus(wrap);
+      var open = wrap.classList.toggle("open");
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
     });
   });
+  document.addEventListener("click", function () { closeLangMenus(null); });
 
   /* ---- Expanded gallery lightbox --------------------------- */
   // Every image tagged [data-lightbox] on the page joins one browsable
