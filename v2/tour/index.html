@@ -23,13 +23,15 @@
         <li><a href="/v2/contact/">Contact</a></li>
       </ul>
       <nav class="nav-lang" aria-label="Language">
-        <a href="/v2/tour/" class="active">EN</a>
-        <a href="/v2/es/tour/">ES</a>
-        <a href="/v2/fr/tour/">FR</a>
-        <a href="/v2/de/tour/">DE</a>
-        <a href="/v2/it/tour/">IT</a>
+        <button type="button" class="lang-toggle" aria-haspopup="true" aria-expanded="false">EN<span class="lang-caret" aria-hidden="true">▾</span></button>
+        <div class="lang-options">
+          <a href="/v2/tour/" class="active">EN</a>
+          <a href="/v2/es/tour/">ES</a>
+          <a href="/v2/fr/tour/">FR</a>
+          <a href="/v2/de/tour/">DE</a>
+          <a href="/v2/it/tour/">IT</a>
+        </div>
       </nav>
-      <button class="nav-toggle" aria-label="Menu" aria-expanded="false"><span></span><span></span><span></span></button>
     </div>
   </header>
 
@@ -145,7 +147,7 @@
 
             <!-- Language (custom dropdown that matches the field styling) -->
             <div class="book-field lang-field" id="lang-field" role="button" tabindex="0" aria-haspopup="listbox" aria-expanded="false">
-              <span class="bf-ic">🗛</span>
+              <span class="bf-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18Z"/></svg></span>
               <span class="bf-label" id="lang-label">English</span>
               <span class="bf-caret">▾</span>
               <select id="tour_language" name="language" aria-label="Tour language" hidden>
@@ -266,6 +268,42 @@
               <div class="review-sub">Travelled solo · March 2026</div>
               <div class="stars" aria-hidden="true">★★★★★</div>
               <p>Exactly what I wanted — the big sights plus the stories behind them, at a comfortable pace. Our guide clearly loves the city and it shows.</p>
+            </article>
+            <article class="review-card">
+              <div class="review-head"><span class="review-avatar">O</span><span class="review-id"><span class="review-name">Olivia</span></span></div>
+              <div class="review-sub">Travelled with friends · March 2026</div>
+              <div class="stars" aria-hidden="true">★★★★★</div>
+              <p>A wonderful morning walking the city. Our guide was warm and full of stories, and the small group made everything feel personal.</p>
+            </article>
+            <article class="review-card">
+              <div class="review-head"><span class="review-avatar">D</span><span class="review-id"><span class="review-name">David</span></span></div>
+              <div class="review-sub">Travelled as a couple · February 2026</div>
+              <div class="stars" aria-hidden="true">★★★★★</div>
+              <p>Great way to see Barcelona's highlights in one go. Clear, friendly and genuinely interesting from start to finish.</p>
+            </article>
+            <article class="review-card">
+              <div class="review-head"><span class="review-avatar">E</span><span class="review-id"><span class="review-name">Emma</span></span></div>
+              <div class="review-sub">Travelled solo · February 2026</div>
+              <div class="stars" aria-hidden="true">★★★★★</div>
+              <p>Loved every minute. The route flows beautifully and the guide's passion for the city is contagious. Highly recommended.</p>
+            </article>
+            <article class="review-card">
+              <div class="review-head"><span class="review-avatar">T</span><span class="review-id"><span class="review-name">Thomas</span></span></div>
+              <div class="review-sub">Travelled with family · January 2026</div>
+              <div class="stars" aria-hidden="true">★★★★★</div>
+              <p>Perfect for our family. Enough detail to keep the adults hooked and enough energy to keep the kids going. A real highlight of our trip.</p>
+            </article>
+            <article class="review-card">
+              <div class="review-head"><span class="review-avatar">C</span><span class="review-id"><span class="review-name">Chloe</span></span></div>
+              <div class="review-sub">Travelled as a couple · January 2026</div>
+              <div class="stars" aria-hidden="true">★★★★★</div>
+              <p>Three icons of Barcelona in one relaxed walk. Our guide answered every question and shared tips we used all week.</p>
+            </article>
+            <article class="review-card">
+              <div class="review-head"><span class="review-avatar">R</span><span class="review-id"><span class="review-name">Ryan</span></span></div>
+              <div class="review-sub">Travelled solo · December 2025</div>
+              <div class="stars" aria-hidden="true">★★★★★</div>
+              <p>Fantastic experience. Knowledgeable guide, great pace, and a route that ties the whole city together. Would do it again.</p>
             </article>
           </div>
         </div>

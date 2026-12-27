@@ -173,6 +173,7 @@ a { color: inherit; }
 .nav-links a:hover { opacity: 1; }
 .nav-links a.active { opacity: 1; border-bottom-color: #fff; }
 .nav-lang { display: flex; align-items: center; gap: 10px; }
+.nav-lang .lang-options { display: flex; align-items: center; gap: 10px; }
 .nav-lang a {
   font-family: var(--font-display); font-weight: 600; font-size: .72rem;
   letter-spacing: .08em; color: var(--color-cream); text-decoration: none;
@@ -180,6 +181,12 @@ a { color: inherit; }
 }
 .nav-lang a:hover { opacity: 1; }
 .nav-lang a.active { opacity: 1; color: var(--color-gold); }
+/* Compact language switcher trigger: hidden on desktop (full list shows inline),
+   revealed as a single "EN v" button on phones so the banner stays one line. */
+.lang-toggle { display: none; align-items: center; gap: 5px; background: none; border: 0; cursor: pointer;
+  font-family: var(--font-display); font-weight: 600; font-size: .72rem; letter-spacing: .08em;
+  text-transform: uppercase; color: var(--color-gold); padding: 6px 2px; }
+.lang-toggle .lang-caret { font-size: .62rem; line-height: 1; opacity: .85; }
 .nav-toggle { display: none; background: none; border: 0; cursor: pointer; width: 44px; height: 44px; padding: 10px; color: var(--color-cream); }
 .nav-toggle span { display: block; height: 2px; background: currentColor; margin: 5px 0; border-radius: 2px; }
 
@@ -571,12 +578,8 @@ body.cal-open { overflow: hidden; }
   .contact-grid { grid-template-columns: 1fr; }
   .review-summary { grid-template-columns: 1fr; gap: 24px; }
   .rs-bar { grid-template-columns: 120px 1fr 34px; }
-  .topbar .nav { grid-template-columns: 1fr auto; }
-  .topbar .nav-toggle { display: block; grid-column: 2; }
-  .topbar .nav-lang { display: none; }
-  .topbar .nav-links { position: absolute; top: var(--topbar-h); left: 0; right: 0; grid-column: 1 / -1; flex-direction: column; gap: 0; align-items: stretch; background: var(--color-navy); max-height: 0; overflow: hidden; transition: max-height .3s var(--ease); box-shadow: 0 16px 30px rgba(8,24,40,.28); }
-  .topbar .nav-links.open { max-height: 340px; padding: 6px 0 14px; }
-  .topbar .nav-links a { display: block; padding: 15px 28px; border-bottom: 0; }
+  /* No hamburger: tour/contact keep the same inline banner as the home tab
+     (tabs left, single-language dropdown right — tightened to one line below). */
 }
 @media (max-width: 640px) {
   .testimonials { grid-template-columns: 1fr; }
@@ -585,6 +588,22 @@ body.cal-open { overflow: hidden; }
   .highlights, .gtk, .cf-two { grid-template-columns: 1fr; }
   .hero-nav-inner { gap: 14px 22px; }
   .review-card { flex-basis: 85%; }
+  /* One-line banner on phones: tighten the tabs and collapse the languages
+     into a single "EN v" dropdown (tour/contact use the same banner, no hamburger). */
+  .topbar .nav { display: flex; justify-content: space-between; align-items: center; }
+  .nav-links { gap: 15px; }
+  .nav-links a { font-size: .7rem; letter-spacing: .09em; white-space: nowrap; }
+  .lang-toggle { display: inline-flex; }
+  .nav-lang { position: relative; }
+  .nav-lang .lang-options {
+    display: none; position: absolute; top: calc(100% + 10px); right: 0;
+    flex-direction: column; align-items: stretch; gap: 0;
+    background: var(--color-navy); border-radius: 10px; padding: 6px 0;
+    min-width: 76px; z-index: 70; box-shadow: 0 16px 30px rgba(8,24,40,.32);
+  }
+  .nav-lang.open .lang-options { display: flex; }
+  .nav-lang .lang-options a { padding: 10px 20px; opacity: .8; }
+  .nav-lang .lang-options a.active { opacity: 1; }
 }
 /* "Loved by" badge: below desktop width the column is too narrow for one line,
    so drop the detail to its own line (hide the divider) instead of double-wrapping. */
