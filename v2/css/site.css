@@ -201,7 +201,7 @@ a { color: inherit; }
   box-shadow: 0 2px 14px rgba(8,24,40,.18);
 }
 .topbar .nav { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; min-height: var(--topbar-h); }
-/* Tabs left-aligned (never centered), languages right — matches the hero nav (restored from 3373aa2) */
+/* Tabs left-aligned (never centered), languages right — matches the hero nav */
 .topbar .nav-links { grid-column: 1; justify-self: start; }
 .topbar .nav-lang { grid-column: 3; justify-self: end; }
 .topbar .nav-toggle { grid-column: 3; justify-self: end; display: none; }
@@ -585,15 +585,21 @@ body.cal-open { overflow: hidden; }
   .testimonials { grid-template-columns: 1fr; }
   .card-trio { grid-template-columns: 1fr; }
   .tour-thumbs { grid-template-columns: repeat(2, 1fr); }
-  .highlights, .gtk, .cf-two { grid-template-columns: 1fr; }
-  .hero-nav-inner { gap: 14px 22px; }
+  .gtk, .cf-two { grid-template-columns: 1fr; }
+  /* keep the highlights two-up on phones (short labels fit side by side) */
+  .highlights { grid-template-columns: 1fr 1fr; gap: 14px 24px; }
+  /* smaller tour title on phones so "Tour:" doesn't wrap awkwardly */
+  .tour-title { font-size: clamp(1.4rem, 6.2vw, 1.85rem); line-height: 1.14; }
   .review-card { flex-basis: 85%; }
-  /* One-line banner on phones: tighten the tabs and collapse the languages
-     into a single "EN v" dropdown (tour/contact use the same banner, no hamburger). */
-  .topbar .nav { display: flex; justify-content: space-between; align-items: center; }
-  .nav-links { gap: 15px; }
-  .nav-links a { font-size: .7rem; letter-spacing: .09em; white-space: nowrap; }
-  .lang-toggle { display: inline-flex; }
+  /* One-line banner on phones: spread the three tabs AND the language dropdown
+     evenly across the full width (no bunching, no dead gap), keeping the normal
+     tab size. display:contents lets the tabs join the banner's own flex row, so
+     all four items share the space-between distribution. No hamburger. */
+  .hero-nav-inner { gap: 8px; }
+  .topbar .nav { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .nav-links { display: contents; }
+  .nav-links a { font-size: .82rem; letter-spacing: .07em; white-space: nowrap; }
+  .lang-toggle { display: inline-flex; font-size: .82rem; }
   .nav-lang { position: relative; }
   .nav-lang .lang-options {
     display: none; position: absolute; top: calc(100% + 10px); right: 0;
