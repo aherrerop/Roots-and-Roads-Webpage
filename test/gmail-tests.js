@@ -107,9 +107,15 @@ resetWorld();
 const langThread = __gmail.add([RNR.LABELS.GYG_CONFIRM],
   __gmail.msg('Booking - S3 - GYGLANG003', gygBody('GYGLANG003', 'Bob', 'August 5, 2030 11:00 AM', 2, 'Portuguese')));
 processConfirmationLabel_(RNR.LABELS.GYG_CONFIRM, RNR.SOURCE.GYG);
-check('unknown-language booking is still registered (English default)', idsOnList()['GYGLANG003'] === true, Object.keys(idsOnList()));
-check('unknown-language thread is Processed (it WAS registered)', langThread.hasLabel(P) === true, null);
+// NEVER DEFAULT A LANGUAGE: an unreadable language is refused, never coerced to English.
+check('unknown-language booking is NOT registered (never defaulted to English)', !idsOnList()['GYGLANG003'], Object.keys(idsOnList()));
+check('unknown-language thread is NOT Processed (we never hide a booking we did not place)', langThread.hasLabel(P) === false, null);
 check('unknown-language thread is marked UNREAD for management attention', langThread.isUnread() === true, null);
+check('unknown-language thread got ONE error reply', langThread.repliesSent === 1, langThread.repliesSent);
+// Idempotent: a second run must NOT reply again, and still must not register/finalise it.
+processConfirmationLabel_(RNR.LABELS.GYG_CONFIRM, RNR.SOURCE.GYG);
+check('second run does NOT send a duplicate reply', langThread.repliesSent === 1, langThread.repliesSent);
+check('second run still leaves it UNREAD and UNprocessed', langThread.isUnread() === true && langThread.hasLabel(P) === false && !idsOnList()['GYGLANG003'], null);
 
 console.log('--- Cancellation: booking removed, and confirmation grouped under Cancellations + archived ---');
 resetWorld();

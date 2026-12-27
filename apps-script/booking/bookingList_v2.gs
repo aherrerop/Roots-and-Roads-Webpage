@@ -1243,6 +1243,27 @@ function safeMarkUnread_(thread) {
   try { if (thread) thread.markUnread(); } catch (e) { /* ignore */ }
 }
 
+// Reply to a thread with an error note, but ONLY ONCE per error kind. We stamp an
+// invisible marker ("[rr-err:<key>]") into the body; on later runs, if any message
+// on the thread already carries that marker we don't reply again (the thread is
+// still kept unread + unprocessed by the caller, so the signal persists without
+// the inbox filling with duplicate replies). Best-effort: a failed reply never
+// breaks the run. Used by the "never default a language" guard so management gets
+// one clear, plain-language heads-up that a booking was refused.
+function replyOncePerError_(thread, errKey, body) {
+  try {
+    if (!thread) return false;
+    const marker = '[rr-err:' + String(errKey || 'generic') + ']';
+    const msgs = thread.getMessages() || [];
+    for (let i = 0; i < msgs.length; i++) {
+      let b = ''; try { b = msgs[i].getPlainBody() || ''; } catch (e) { /* skip unreadable */ }
+      if (b.indexOf(marker) !== -1) return false;   // already told them this exact error
+    }
+    thread.reply(String(body || '') + '\n\n' + marker);
+    return true;
+  } catch (e) { return false; }   // a reply must never break the booking run
+}
+
 function safeArchive_(thread) {
   try { if (thread) thread.moveToArchive(); } catch (e) { /* ignore */ }
 }
@@ -1517,6 +1538,7 @@ function parseWebsiteAlert_(message) {
     date: normalizeDate_(dateKey),
     time: normalizeTime_(get(/Time24:\s*([0-9: APM]+)/i) || get(/Time:\s*(.+)/i)),
     language: normalizeLanguage_(get(/Language:\s*(.+)/i)),
+    languageUncertain: !languageRecognised_(get(/Language:\s*(.+)/i)),   // never default: stated-but-unknown is refused upstream
     source: RNR.SOURCE.WEBSITE,
     income: income,
     bookingId: bookingId,
@@ -1665,8 +1687,15 @@ function processConfirmationLabel_(labelName, source) {
       // cancelled). A thread that parsed only INVALID bookings is NOT marked
       // Processed — otherwise the booking silently vanishes behind a green
       // label. It stays for the next run + reconcile to recover.
+      // NEVER DEFAULT A LANGUAGE. A booking whose tour language we could not read
+      // is REFUSED — we never guess a tour and risk putting a guest on the wrong
+      // one. Such bookings are handled below (one reply + left UNREAD + UNprocessed);
+      // skip them here so they never land defaulted and never count as registered.
+      const uncertain = bookings.filter(b => b.languageUncertain);
+
       let registered = 0;
       for (const booking of bookings) {
+        if (booking.languageUncertain) continue;                          // never default -> refused below
         if (!isValidBooking_(booking)) continue;
         if (isCompleted_(booking)) { registered++; continue; }            // already run -> handled
         if (isBookingCancelledByEmail_(booking)) { registered++; continue; } // cancelled -> handled
@@ -1680,6 +1709,28 @@ function processConfirmationLabel_(labelName, source) {
         // them. Changes flow in through modification emails only.
         upsertActiveBooking_(booking, false);
         registered++;
+      }
+
+      // LANGUAGE — NEVER DEFAULTED. If ANY booking's language could not be read, we
+      // refuse the whole thread: reply ONCE with a plain-language note, keep it
+      // UNREAD and UNprocessed, and never apply the Processed label (a green label
+      // would hide a booking we never placed). Management sees the unread email,
+      // fixes the parser, and the booking is added automatically on the next sync.
+      // This runs BEFORE finalising, so a partly-good thread is still held until
+      // the language is readable — we never finish a thread that hid a guest.
+      if (uncertain.length) {
+        const subj = thread.getFirstMessageSubject() || '';
+        logError_('Language could not be read — booking NOT added (never defaulted)',
+          'Subject: ' + subj, labelName);
+        replyOncePerError_(thread, 'lang-unreadable',
+          'Automatic note from the booking system:\n\n'
+          + 'This reservation was NOT added to the tour list because its language could not be '
+          + 'read, and the system never guesses a language (it will not risk putting a guest on '
+          + 'the wrong-language tour). Please check the parser for this email format. Once it can '
+          + 'read the language, the booking is added automatically on the next sync — nothing else '
+          + 'to do here.\n\nSubject: ' + subj);
+        flagUnprocessedConfirmation_(thread, labelName);   // marks UNREAD + records the stuck stat
+        continue;                                          // do NOT mark Processed
       }
 
       if (!registered) {
@@ -1696,16 +1747,6 @@ function processConfirmationLabel_(labelName, source) {
       // Registered -> Processed is now truthful. The confirm label stays in
       // place; it only changes on cancel or done.
       finalizeThreadProcessed_(thread);
-
-      // LANGUAGE SAFETY: if a booking's stated language matched nothing we run,
-      // it was defaulted to English and may be on the wrong tour. Keep the email
-      // UNREAD in the inbox and log it, so management notices and can move the
-      // guest to the right language from the portal.
-      if (bookings.some(b => b.languageUncertain)) {
-        safeMarkUnread_(thread);
-        logError_('Language could not be determined — defaulted to English, please verify',
-          'Subject: ' + (thread.getFirstMessageSubject() || ''), labelName);
-      }
 
     } catch (e) {
       // Log-and-continue: never let one thread kill the whole label pass.
@@ -4981,6 +5022,9 @@ function parseViatorMessage_(msg, mode) {
     date: normalizeDate_(dateText),
     time: rawTime ? normalizeTime_(rawTime) : '',
     language: language,
+    // Never default: uncertain only when the grade names no language AND the
+    // "Tour Language:" line is stated but unknown (an empty line stays a safe default).
+    languageUncertain: !languageFromText_(gradeText) && !languageRecognised_(languageText),
     // The Viator Sagrada-exterior product gets its own source so the Ledger pays
     // its own guide rate (Viator's net payout may differ from GYG's); it still
     // lands in the same date/time/language slot as everything else.
@@ -5971,6 +6015,7 @@ function parseFreetourMessage_(msg, mode) {
     date,
     time: timeText ? normalizeTime_(timeText) : '',
     language: normalizeLanguage_(languageText),
+    languageUncertain: !languageRecognised_(languageText),   // never default: stated-but-unknown is refused upstream
     source: source,
     income: incomeForFreeSource_(source, guests),
     bookingId,
@@ -6013,6 +6058,7 @@ function parseWebsiteAlertMessage_(msg, mode) {
     date: normalizeDate_(dateText),
     time: normalizeTime_(timeText),
     language: normalizeLanguage_(languageText),
+    languageUncertain: !languageRecognised_(languageText),   // never default: stated-but-unknown is refused upstream
     source: RNR.SOURCE.WEBSITE,
     income: 0,
     bookingId,

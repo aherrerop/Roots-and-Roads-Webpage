@@ -45,6 +45,9 @@
     markUnread() { this.unread = true; return this; }
     isUnread() { return this.unread; }
     hasLabel(name) { return this.labelSet.has(name); }
+    // A reply appends a message to the thread (body only), so replyOncePerError_'s
+    // marker scan finds it on the next run -> idempotent reply is testable here.
+    reply(body) { this._msgs.push(new MockMsg('', String(body || ''))); this.repliesSent = (this.repliesSent || 0) + 1; return this; }
   }
   const ensureLabel = name => { if (!labels.has(name)) labels.set(name, new MockLabel(name)); return labels.get(name); };
 

@@ -951,6 +951,49 @@ const gwLangBody = lang => [
     /3402318218/.test(g.phone||'') && dateKey_(g.date)==='2026-08-09' && g.time==='4:00 PM', g);
 });
 
+console.log('--- NEVER DEFAULT A LANGUAGE: an unreadable language is flagged uncertain (refused upstream) ---');
+// A stated language we do not run (Portuguese) must NOT silently become English.
+const gwPt = parseGuruwalkMessage_(makeFakeMsg_('Confirmed booking 9526571 on your tour', gwLangBody('Portuguese')), 'confirm')[0];
+check('Guruwalk unknown language (Portuguese): flagged uncertain', gwPt && gwPt.languageUncertain===true, gwPt && gwPt.languageUncertain);
+check('Guruwalk known language (German): NOT flagged uncertain',
+  (function(){ const g=parseGuruwalkMessage_(makeFakeMsg_('Confirmed booking 9526571 on your tour', gwLangBody('German')),'confirm')[0]; return g && g.languageUncertain===false; })(), null);
+
+// Website alert email: a bad language value is flagged; a good one is not.
+const _webBody = (lang, id) => ['NEW WEBSITE RESERVATION','Name: Test Guest','Phone: +34600000000',
+  'Guests: 2','Tour date: 2027-01-15','Time: 10:30','Language: '+lang,'Booking ID: '+id].join('\n');
+const webBad = parseWebsiteAlertMessage_(makeFakeMsg_('NEW WEBSITE RESERVATION', _webBody('Portuguese','RRTEST01')), 'confirm');
+check('Website unknown language: flagged uncertain', webBad && webBad.languageUncertain===true, webBad && webBad.languageUncertain);
+const webOk = parseWebsiteAlertMessage_(makeFakeMsg_('NEW WEBSITE RESERVATION', _webBody('French','RRTEST02')), 'confirm');
+check('Website known language (French): NOT flagged uncertain', webOk && webOk.languageUncertain===false, webOk && webOk.languageUncertain);
+
+// Viator: the Tour GRADE names the language, so a generic "Tour Language:" line does
+// not flag it; but when NO field names a language we run, it IS flagged.
+const viGradeWins = parseViatorMessage_(makeFakeMsg_('Confirmed Booking: Fri, Jan 15, 2027',
+  ['Booking Reference: BR-TEST1','Travel Date: Fri, Jan 15, 2027','Lead Traveler Name: X','Travelers: 2 Adults',
+   'Tour Grade: French Tour 10:30','Tour Language: English - Guide'].join('\n')), 'confirm');
+check('Viator grade names French, generic Tour Language: NOT uncertain',
+  viGradeWins && viGradeWins.language==='French' && viGradeWins.languageUncertain===false,
+  viGradeWins && [viGradeWins.language, viGradeWins.languageUncertain]);
+const viBad = parseViatorMessage_(makeFakeMsg_('Confirmed Booking: Fri, Jan 15, 2027',
+  ['Booking Reference: BR-TEST2','Travel Date: Fri, Jan 15, 2027','Lead Traveler Name: X','Travelers: 2 Adults',
+   'Tour Grade: Barcelona Walk','Tour Language: Portuguese'].join('\n')), 'confirm');
+check('Viator no readable language anywhere: flagged uncertain', viBad && viBad.languageUncertain===true, viBad && viBad.languageUncertain);
+
+// replyOncePerError_ is idempotent: replies once, then recognises its own marker.
+(function(){
+  const sent = [], stored = [];
+  const thread = {
+    getMessages: () => stored.slice(),
+    reply: (body) => { sent.push(body); stored.push({ getPlainBody: () => body }); }
+  };
+  const first  = replyOncePerError_(thread, 'lang-unreadable', 'please fix');
+  const second = replyOncePerError_(thread, 'lang-unreadable', 'please fix');
+  check('replyOncePerError_: replies the first time', first===true && sent.length===1, sent.length);
+  check('replyOncePerError_: does NOT reply again for the same error', second===false && sent.length===1, sent.length);
+  const other = replyOncePerError_(thread, 'other-error', 'different');
+  check('replyOncePerError_: a DIFFERENT error still replies', other===true && sent.length===2, sent.length);
+})();
+
 console.log('--- REAL cancellation / modification emails (per source) ---');
 // GYG cancellation (real format).
 const gygCancelReal = ['GYGRFQLWK73H ha sido cancelada', 'Hola, proveedor:',
