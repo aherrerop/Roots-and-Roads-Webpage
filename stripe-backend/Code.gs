@@ -36,6 +36,14 @@ var BOOKING_ENDPOINT = "https://script.google.com/macros/s/AKfycbzGjk_fmnHOqlAmi
 
 var STRIPE_API = "https://api.stripe.com/v1";
 
+// ---- Partner discount codes ------------------------------------------------
+// Every code shares this recognized prefix; the rest identifies the partner
+// (e.g. RR0713GH2 -> partner suffix "GH2"). The discount % itself lives in the
+// ledger's "Rates" tab so it can be changed without touching code.
+var CODE_PREFIX = "RR0713";
+var DEFAULT_DISCOUNT_PCT = 10;     // fallback ONLY if the ledger can't be read
+var LEDGER_ID_PROP = "LEDGER_ID";  // the commission-ledger spreadsheet id (Script property)
+
 function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k) || ""; }
 
 /* ---- One-time setup (run this once from the editor) ---------------
@@ -51,6 +59,166 @@ function setup() {
   return "OK — now add STRIPE_SECRET_KEY in Project Settings → Script properties.";
 }
 
+/* ---- One-time: create the commission ledger spreadsheet -----------
+   Run this once from the editor (it also pops the permission prompt for
+   Google Sheets). It builds a spreadsheet with four tabs:
+     Rates       — editable knobs (discount %, guide cost, tax %) + the
+                   partner table (Suffix | Partner | Commission %).
+     Partners    — auto log of each code use whose suffix IS in the table.
+     Unassigned  — auto log of each code use whose suffix is NOT in the table.
+     Errors      — anything that went wrong while logging.
+   The money columns are sheet FORMULAS, so changing a rate re-tallies
+   everything. Returns the spreadsheet URL. Safe to re-run (won't duplicate). */
+function setupCommissionLedger() {
+  var sp = PropertiesService.getScriptProperties();
+  var existing = sp.getProperty(LEDGER_ID_PROP);
+  if (existing) {
+    try { return "Ledger already exists: " + SpreadsheetApp.openById(existing).getUrl(); } catch (e) {}
+  }
+
+  var ss = SpreadsheetApp.create("Roots and Roads — Commission Ledger");
+
+  // ---- Rates: editable knobs, then the partner table ----
+  var rates = ss.getSheets()[0].setName("Rates");
+  rates.getRange("A1:B4").setValues([
+    ["Setting", "Value"],
+    ["Website discount %", 10],
+    ["Guide cost per booking (€)", 0],
+    ["Tax %", 0]
+  ]);
+  rates.getRange("A6").setValue("PARTNERS — add one row per partner. Suffix = the part after " + CODE_PREFIX + " (e.g. GH2).");
+  rates.getRange("A7:C8").setValues([
+    ["Suffix", "Partner", "Commission %"],
+    ["GH2", "Great Hotel 2  (example — edit or delete)", 10]
+  ]);
+  rates.getRange("A1:B1").setFontWeight("bold");
+  rates.getRange("A6:C7").setFontWeight("bold");
+  rates.setColumnWidth(1, 240); rates.setColumnWidth(2, 280);
+  rates.setFrozenRows(1);
+
+  // ---- a log tab (Partners / Unassigned): raw columns A–F are written by the
+  // backend; the money columns G–N are array formulas that auto-extend. ----
+  function buildLog(name) {
+    var sh = ss.insertSheet(name);
+    sh.getRange("A1:N1").setValues([[
+      "Date", "Code", "Suffix", "Stripe ref", "Guests", "Gross €",
+      "Partner", "Commission %", "Guide cost €", "Gross − Guide €", "Tax €",
+      "Net (Gross − Guide − Tax) €", "Commission on gross €", "Commission on net €"
+    ]]).setFontWeight("bold");
+    sh.getRange("G2").setFormula('=ARRAYFORMULA(IF(C2:C="","",IFERROR(VLOOKUP(C2:C,Rates!$A$8:$C,2,FALSE),"— not in table —")))');
+    sh.getRange("H2").setFormula('=ARRAYFORMULA(IF(C2:C="","",IFERROR(VLOOKUP(C2:C,Rates!$A$8:$C,3,FALSE),0)))');
+    sh.getRange("I2").setFormula('=ARRAYFORMULA(IF(F2:F="","",Rates!$B$3))');
+    sh.getRange("J2").setFormula('=ARRAYFORMULA(IF(F2:F="","",F2:F-I2:I))');
+    sh.getRange("K2").setFormula('=ARRAYFORMULA(IF(F2:F="","",F2:F*Rates!$B$4/100))');
+    sh.getRange("L2").setFormula('=ARRAYFORMULA(IF(F2:F="","",J2:J-K2:K))');
+    sh.getRange("M2").setFormula('=ARRAYFORMULA(IF(F2:F="","",F2:F*H2:H/100))');
+    sh.getRange("N2").setFormula('=ARRAYFORMULA(IF(F2:F="","",L2:L*H2:H/100))');
+    sh.setFrozenRows(1);
+    sh.setColumnWidth(4, 230);
+    return sh;
+  }
+  buildLog("Partners");
+  buildLog("Unassigned");
+
+  var err = ss.insertSheet("Errors");
+  err.getRange("A1:D1").setValues([["Date", "Where", "Message", "Context"]]).setFontWeight("bold");
+  err.setFrozenRows(1);
+
+  sp.setProperty(LEDGER_ID_PROP, ss.getId());
+  return "Ledger created: " + ss.getUrl();
+}
+
+/* ---- Commission-ledger helpers ------------------------------------ */
+function ledger_() {
+  var id = prop_(LEDGER_ID_PROP);
+  if (!id) return null;
+  try { return SpreadsheetApp.openById(id); } catch (e) { return null; }
+}
+
+// The website discount %, read from the Rates tab (cached 2 min), fallback const.
+function discountPercent_() {
+  var cache = CacheService.getScriptCache();
+  var c = cache.get("discount_pct");
+  if (c !== null) return Number(c);
+  var pct = DEFAULT_DISCOUNT_PCT;
+  try {
+    var ss = ledger_();
+    if (ss) {
+      var v = ss.getSheetByName("Rates").getRange("B2").getValue();
+      if (v !== "" && !isNaN(v) && Number(v) >= 0) pct = Number(v);
+    }
+  } catch (e) {}
+  cache.put("discount_pct", String(pct), 120);
+  return pct;
+}
+
+// Is this partner suffix listed in the Rates partner table?
+function partnerKnown_(suffix) {
+  if (!suffix) return false;
+  try {
+    var ss = ledger_();
+    if (!ss) return false;
+    var vals = ss.getSheetByName("Rates").getRange("A8:A").getValues();
+    var want = String(suffix).trim().toUpperCase();
+    for (var i = 0; i < vals.length; i++) {
+      if (String(vals[i][0]).trim().toUpperCase() === want) return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
+// Validate a typed code: it must start with CODE_PREFIX. The partner suffix need
+// NOT be known yet (unknown ones still get the discount and are logged to
+// "Unassigned" for month-end review).
+function validateCode_(code) {
+  var c = String(code || "").toUpperCase().replace(/\s+/g, "");
+  if (!c) return { valid: false };
+  if (c.indexOf(CODE_PREFIX) !== 0) return { valid: false };
+  return { valid: true, code: c, suffix: c.substring(CODE_PREFIX.length), percent: discountPercent_() };
+}
+
+// Make sure a reusable Stripe coupon exists for this percentage, return its id.
+function ensureCoupon_(pct, secret) {
+  pct = Math.round(Number(pct) || 0);
+  if (pct <= 0) return null;
+  var id = "rr_pct_" + pct;
+  var cache = CacheService.getScriptCache();
+  if (cache.get("coupon_" + id)) return id;
+  var got = stripe_("GET", "/coupons/" + id, null, secret);
+  if (got && got.id) { cache.put("coupon_" + id, "1", 21600); return id; }
+  var made = stripe_("POST", "/coupons", {
+    "id": id, "percent_off": String(pct), "duration": "once",
+    "name": "Roots and Roads partner discount " + pct + "%"
+  }, secret);
+  if (made && made.id) { cache.put("coupon_" + id, "1", 21600); return id; }
+  return null;   // couldn't create it — proceed without a discount rather than fail checkout
+}
+
+// Append one code use to the ledger (Partners if the suffix is known, else
+// Unassigned). Writes only raw columns A–F; the money columns are formulas.
+function logDiscountUse_(s, m, guests) {
+  var ss = ledger_();
+  if (!ss) return;
+  var suffix = m.discount_suffix || "";
+  var sh = ss.getSheetByName(partnerKnown_(suffix) ? "Partners" : "Unassigned");
+  if (!sh) return;
+  // Next empty row from column A (A–F are raw; G–N are array formulas).
+  var colA = sh.getRange("A2:A").getValues();
+  var row = 2;
+  for (var i = 0; i < colA.length; i++) { if (colA[i][0] !== "" && colA[i][0] !== null) row = i + 3; }
+  sh.getRange(row, 1, 1, 6).setValues([[
+    new Date(), (m.discount_code || ""), suffix, s.id, guests, (s.amount_total / 100)
+  ]]);
+}
+
+function logLedgerError_(where, e, ctx) {
+  try {
+    var ss = ledger_(); if (!ss) return;
+    var sh = ss.getSheetByName("Errors"); if (!sh) return;
+    sh.appendRow([new Date(), where, String(e && e.message ? e.message : e), ctx || ""]);
+  } catch (ignore) {}
+}
+
 /* ---- Browser entry point (JSONP, so there are no CORS problems) ---- */
 function doGet(e) {
   var p = (e && e.parameter) || {};
@@ -58,7 +226,7 @@ function doGet(e) {
   try {
     var out;
     if (p.action === "status") out = sessionStatus_(p.session_id);
-    else if (p.action === "fulfilrecent") out = fulfilRecentPaid_();   // TEMP recovery helper
+    else if (p.action === "validatecode") out = validateCode_(p.code);   // website "Apply code"
     else out = createSession_(p);              // default: create a checkout session
     return jsonp_(cb, out);
   } catch (err) {
@@ -109,6 +277,21 @@ function createSession_(p) {
     if (children > 0) addLine("Barcelona 3-in-1 Walking Tour — Child", PRICE_CHILD * 100, children);
   }
 
+  // Partner discount code (optional): if the prefix matches, apply a Stripe
+  // coupon for the current discount %, and carry the code so fulfilment can log
+  // the partner commission. An unrecognised partner suffix still gets the
+  // discount — it's just reviewed later in the ledger's "Unassigned" tab.
+  var disc = validateCode_(p.code);
+  if (disc.valid) {
+    var couponId = ensureCoupon_(disc.percent, secret);
+    if (couponId) {
+      body["discounts[0][coupon]"] = couponId;
+      body["metadata[discount_code]"] = disc.code;
+      body["metadata[discount_suffix]"] = disc.suffix;
+      body["metadata[discount_pct]"] = String(disc.percent);
+    }
+  }
+
   var res = stripe_("POST", "/checkout/sessions", body, secret);
   if (res.error) return { error: res.error.message || "Stripe error" };
   return { clientSecret: res.client_secret };
@@ -134,26 +317,6 @@ function sessionStatus_(sessionId) {
     phone: cd.phone || "",
     booking: s.metadata || {}
   };
-}
-
-/* TEMP recovery: find the most recent PAID checkout session and push it through
-   fulfilment (used to rescue a booking whose confirmation page never loaded).
-   Remove after use. */
-function fulfilRecentPaid_() {
-  var secret = prop_("STRIPE_SECRET_KEY");
-  var res = stripe_("GET", "/checkout/sessions?limit=3", null, secret);
-  var list = (res && res.data) || [];   // newest first
-  for (var k = 0; k < list.length; k++) {
-    if (list[k].payment_status === "paid") {
-      var id = list[k].id;
-      // Clear any fire-once flag so this definitely re-sends, then fulfil ONLY
-      // this one (the most recent paid session) and stop.
-      PropertiesService.getScriptProperties().deleteProperty("paid_" + id);
-      fulfilIfPaid_(id);
-      return { fulfilled: id, email: (list[k].customer_details || {}).email || "", created: list[k].created };
-    }
-  }
-  return { fulfilled: null };
 }
 
 function fulfilIfPaid_(sessionId) {
@@ -212,6 +375,13 @@ function fulfilIfPaid_(sessionId) {
         "\nStripe session: " + sessionId
       );
     } catch (e2) { /* nothing more we can do */ }
+  }
+
+  // If a partner discount code was used, log it to the commission ledger
+  // (best-effort — a ledger hiccup must never block the booking).
+  if (m.discount_code) {
+    try { logDiscountUse_(s, m, guests); }
+    catch (e) { logLedgerError_("logDiscountUse_", e, sessionId); }
   }
 
   // Mark handled either way, so a buyer refreshing the confirmation page can't

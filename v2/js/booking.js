@@ -49,6 +49,8 @@
     date: null,        // "YYYY-MM-DD"
     time: null,
     isPrivate: false,
+    code: "",          // applied partner discount code (empty = none)
+    discountPct: 0,    // its discount %, confirmed by the backend
     viewY: 0, viewM: 0  // calendar month on screen
   };
   var cache = {};        // availability by "YYYY-MM"
@@ -77,13 +79,17 @@
     slots:      document.getElementById("tour-time-options"),
     priv:       document.getElementById("book-private"),
     total:      document.getElementById("bo-total"),
-    breakdown:  document.getElementById("bo-break"),
     continue:   document.getElementById("book-continue"),
     msg:        document.getElementById("book-msg"),
     hidDate:    document.getElementById("tour_date"),
     hidTime:    document.getElementById("tour_time"),
     coModal:    document.getElementById("checkout-modal"),
-    coEmbed:    document.getElementById("checkout-embed")
+    coEmbed:    document.getElementById("checkout-embed"),
+    discToggle: document.getElementById("disc-toggle"),
+    discRow:    document.getElementById("disc-row"),
+    discCode:   document.getElementById("disc-code"),
+    discApply:  document.getElementById("disc-apply"),
+    discMsg:    document.getElementById("disc-msg")
   };
 
   /* ---- Helpers ------------------------------------------- */
@@ -132,9 +138,50 @@
       parts = state.adults + (state.adults === 1 ? " adult" : " adults");
       if (state.children > 0) parts += " + " + state.children + (state.children === 1 ? " child" : " children");
     }
-    if (el.total) el.total.textContent = money(total);
-    if (el.breakdown) el.breakdown.innerHTML = "<span>" + parts + "</span> · All taxes and fees included";
+    // Apply an active partner discount (a % off the whole total). The "all taxes
+    // included" note is static in the Total row; the discount is shown by the
+    // "Code applied — N% off" status beside the discount-code link.
+    var disc = state.discountPct > 0 ? total * state.discountPct / 100 : 0;
+    var net = Math.max(0, total - disc);
+    if (el.total) el.total.textContent = money(net);
   }
+
+  /* ---- Partner discount code ----------------------------- */
+  function showDiscMsg(text, ok) {
+    if (!el.discMsg) return;
+    el.discMsg.hidden = false;
+    el.discMsg.textContent = text;
+    el.discMsg.className = "bo-disc-msg" + (ok === true ? " ok" : ok === false ? " bad" : "");
+  }
+  function applyCode() {
+    var code = (el.discCode.value || "").trim();
+    if (!code) { showDiscMsg("Enter a code.", false); return; }
+    el.discApply.disabled = true;
+    showDiscMsg("Checking\u2026", null);
+    jsonp(CHECKOUT_ENDPOINT, { action: "validatecode", code: code }, function (res) {
+      el.discApply.disabled = false;
+      if (res && res.valid) {
+        state.code = res.code;
+        state.discountPct = Number(res.percent) || 0;
+        showDiscMsg("Code applied \u2014 " + state.discountPct + "% off.", true);
+      } else {
+        state.code = ""; state.discountPct = 0;
+        showDiscMsg("Sorry, that code isn't valid.", false);
+      }
+      recalcPrice();
+    });
+  }
+  if (el.discToggle) {
+    el.discToggle.addEventListener("click", function () {
+      var wasHidden = el.discRow.hidden;
+      el.discRow.hidden = !wasHidden;
+      if (wasHidden && el.discCode) el.discCode.focus();
+    });
+  }
+  if (el.discApply) el.discApply.addEventListener("click", applyCode);
+  if (el.discCode) el.discCode.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { e.preventDefault(); applyCode(); }
+  });
 
   /* ---- Steppers ------------------------------------------ */
   function setStepperDisabled() {
@@ -386,7 +433,8 @@
   var checkoutObj = null;      // the current embedded-checkout instance
 
   function startCheckout() {
-    setMsg("Opening secure checkout…", true);
+    // No "opening…" text — the disabled Continue button is feedback enough, and
+    // a message here would be cut off at the bottom of the screen.
     el.continue.disabled = true;
     jsonp(CHECKOUT_ENDPOINT, {
       action:  "create",
@@ -395,7 +443,8 @@
       language: state.language,
       adults:  state.adults,
       children: state.children,
-      "private": state.isPrivate ? 1 : 0
+      "private": state.isPrivate ? 1 : 0,
+      code:    state.code
     }, function (res) {
       el.continue.disabled = false;
       if (!res || !res.clientSecret) {

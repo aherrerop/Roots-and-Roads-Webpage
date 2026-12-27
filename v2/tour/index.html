@@ -118,8 +118,6 @@
         <!-- RIGHT: compact booking card (reuses live availability) -->
         <aside>
           <form class="book" id="booking-form" novalidate>
-            <div class="book-price">From <b>€25</b> per person</div>
-
             <!-- Guests: adults + children in one popover (GetYourGuide-style) -->
             <div class="book-field guest-field" id="guest-field" role="button" tabindex="0" aria-haspopup="true" aria-expanded="false">
               <span class="bf-ic">👤</span>
@@ -184,8 +182,22 @@
 
             <!-- Live total: visible from the start, updates with guests + options -->
             <div class="bo-price">
-              <div class="bo-total-row"><span class="bo-lab">Total</span><span class="bo-total" id="bo-total">€25.00</span></div>
-              <p class="bo-break" id="bo-break"><span>1 adult</span> · All taxes and fees included</p>
+              <div class="bo-total-row">
+                <span class="bo-lab">Total <span class="bo-tax">· All taxes and fees included</span></span>
+                <span class="bo-total" id="bo-total">€25.00</span>
+              </div>
+            </div>
+
+            <!-- Partner discount code (optional) -->
+            <div class="bo-discount">
+              <div class="bo-disc-head">
+                <button type="button" class="bo-disc-toggle" id="disc-toggle">Have a discount code?</button>
+                <span class="bo-disc-msg" id="disc-msg" role="status" hidden></span>
+              </div>
+              <div class="bo-disc-row" id="disc-row" hidden>
+                <input type="text" id="disc-code" placeholder="Enter code" autocomplete="off" spellcheck="false" />
+                <button type="button" class="bo-disc-apply" id="disc-apply">Apply</button>
+              </div>
             </div>
 
             <!-- Continue stays visible at all times -->
