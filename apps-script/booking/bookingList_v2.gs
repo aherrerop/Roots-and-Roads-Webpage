@@ -1264,6 +1264,30 @@ function replyOncePerError_(thread, errKey, body) {
   } catch (e) { return false; }   // a reply must never break the booking run
 }
 
+// NEVER DEFAULT A LANGUAGE — MODIFICATIONS. True when a modification STATED a new
+// language we cannot map to a tour we run. The caller must then NOT apply the change
+// (it would default to English and move the guest to the wrong-language tab): the
+// existing booking is left exactly as it is, the thread gets ONE plain-language
+// reply, is kept UNREAD, and is left UNprocessed so management sees it and fixes the
+// parser. It is applied automatically on the next sync once the language is readable.
+// A modification that does NOT restate the language (uncertain=false) is unaffected.
+function modificationLanguageRefused_(thread, uncertain, context) {
+  if (!uncertain) return false;
+  let subj = '';
+  try { subj = (thread && thread.getFirstMessageSubject()) || ''; } catch (e) { /* best-effort */ }
+  logError_('Modification language could not be read — change NOT applied (never defaulted)',
+    'Subject: ' + subj, context);
+  replyOncePerError_(thread, 'lang-unreadable',
+    'Automatic note from the booking system:\n\n'
+    + 'This change was NOT applied because the new tour language could not be read, and the '
+    + 'system never guesses a language (it will not move a guest to the wrong-language tour). '
+    + 'The booking is unchanged for now. Please check the parser for this email format; once it '
+    + 'can read the language, the change is applied automatically on the next sync — nothing else '
+    + 'to do here.\n\nSubject: ' + subj);
+  safeMarkUnread_(thread);
+  return true;
+}
+
 function safeArchive_(thread) {
   try { if (thread) thread.moveToArchive(); } catch (e) { /* ignore */ }
 }
@@ -2614,7 +2638,12 @@ function processViatorModificationsLabel_() {
         item.latestParsed = parsed; // last message wins for date/time/name/etc.
       });
 
+      let refusedLang = false;
       byBookingId.forEach(item => {
+        // Never default a language: refuse an amendment that states one we can't read.
+        if (item.latestParsed && modificationLanguageRefused_(thread, item.latestParsed.languageUncertain, RNR.LABELS.VIATOR_MODIFY)) {
+          refusedLang = true; return;
+        }
         const anchor =
           findConfirmationBookingBySourceAndId_(RNR.SOURCE.VIATOR, item.bookingId) ||
           findActiveBookingById_(RNR.SOURCE.VIATOR, item.bookingId);
@@ -2663,7 +2692,9 @@ function processViatorModificationsLabel_() {
 
       // Whole thread considered: fast runs will not re-read it until a new
       // message arrives to a NEW thread, or the twice-daily audit re-scans it.
-      finalizeThreadProcessed_(thread);
+      // Exception: if a language was unreadable, leave it UNprocessed so it
+      // self-heals (and stays unread) once the parser is fixed.
+      if (!refusedLang) finalizeThreadProcessed_(thread);
 
     } catch (e) {
       logError_('processViatorModificationsLabel_', e, RNR.LABELS.VIATOR_MODIFY);
@@ -2718,6 +2749,15 @@ function processGygModificationsLabel_() {
     let handled = false;   // Processed must mean the modification was applied
     try {
       const f = gygFields_(item.text);
+
+      // NEVER DEFAULT A LANGUAGE: a GYG modification that states a new language we
+      // can't read is refused — leave the booking unchanged, reply once, keep its
+      // thread(s) unread. handled stays false, so the finally leaves it unprocessed.
+      if (f.langRaw && !languageRecognised_(f.langRaw)) {
+        const tsLang = threadsByCode.get(id);
+        if (tsLang) tsLang.forEach(t => modificationLanguageRefused_(t, true, RNR.LABELS.GYG_MODIFY));
+        return;
+      }
 
       // A booking rescheduled from a past date to a future one may already have
       // its confirmation archived to the Done label. Look there too, so we can
@@ -2842,6 +2882,13 @@ function processModificationThread_(thread, source) {
 
   for (const msg of messages) {
     const parsed = parseModificationMessage_(msg, source);
+
+    // NEVER DEFAULT A LANGUAGE: if the modification states a new language we can't
+    // read, refuse the whole thread BEFORE touching the old row — leave the booking
+    // unchanged, reply once, keep it unread + unprocessed.
+    if (parsed.newBooking && modificationLanguageRefused_(thread, parsed.newBooking.languageUncertain, source)) {
+      return false;
+    }
 
     if (parsed.oldBooking) {
       removeActiveBooking_(parsed.oldBooking);
@@ -3040,6 +3087,10 @@ function reconcileModifications_() {
         const msg = msgs[msgs.length - 1];
         const parsed = parseModificationMessage_(msg, cfg.source);
         if (!parsed.newBooking) return;
+        // A modification whose new language we cannot read is REFUSED on purpose
+        // (never defaulted), so the live row rightly still differs — don't flag it
+        // here. The apply pass already left it unread + unprocessed for management.
+        if (parsed.newBooking.languageUncertain) return;
 
         const expected = completeModifiedBookingFromExisting_(parsed.newBooking);
         if (!isValidBooking_(expected)) return;

@@ -117,6 +117,42 @@ processConfirmationLabel_(RNR.LABELS.GYG_CONFIRM, RNR.SOURCE.GYG);
 check('second run does NOT send a duplicate reply', langThread.repliesSent === 1, langThread.repliesSent);
 check('second run still leaves it UNREAD and UNprocessed', langThread.isUnread() === true && langThread.hasLabel(P) === false && !idsOnList()['GYGLANG003'], null);
 
+console.log('--- NEVER DEFAULT A LANGUAGE (modifications): an unreadable new language is refused ---');
+resetWorld();
+const gwConfL = (code, name, lang) => [
+  'Hi Roots & roads,', 'You have a new booking on a Tour',
+  'Congratulations, you have a confirmed booking on your guruwalk: Barcelona Highlights Free Tour',
+  'Walker: ' + name, 'Booking code: ' + code, 'Attendees: 2 adults',
+  'Language: ' + lang, 'Date: Tuesday, 8 Sep 2030', 'Time: 16:00'].join('\n');
+const gwModL = (newCode, oldCode, name, newLang) => [
+  'Hi, Roots & Roads', 'YOU HAVE A BOOKING MODIFICATION ON A TOUR', 'Walker: ' + name,
+  'Details of the new booking', 'Booking code: ' + newCode, 'Attendees: 2 adults',
+  'Language: ' + newLang, 'Date: Wednesday, 9 Sep 2030', 'Time: 10:30',
+  'Details of the previous booking', 'Booking code: ' + oldCode, 'Attendees: 2 adults',
+  'Language: German', 'Date: Tuesday, 8 Sep 2030', 'Time: 16:00'].join('\n');
+__gmail.add([RNR.LABELS.GURUWALK_CONFIRM], __gmail.msg('Confirmed booking BARML111 on your tour', gwConfL('BARML111','Lena','German')));
+processConfirmationLabel_(RNR.LABELS.GURUWALK_CONFIRM, RNR.SOURCE.GURUWALK);
+check('modification test: the original booking is on the list', idsOnList()['BARML111'] === true, Object.keys(idsOnList()));
+const modThread = __gmail.add([RNR.LABELS.GURUWALK_MODIFY],
+  __gmail.msg('you have a modification on booking BARML111 on a tour', gwModL('BARML222','BARML111','Lena','Portuguese')));
+processModificationLabel_(RNR.LABELS.GURUWALK_MODIFY, RNR.SOURCE.GURUWALK);
+check('unreadable-language modification is REFUSED: the new code is NOT added', !idsOnList()['BARML222'], Object.keys(idsOnList()));
+check('unreadable-language modification is REFUSED: the original booking is left UNCHANGED', idsOnList()['BARML111'] === true, Object.keys(idsOnList()));
+check('refused modification thread is NOT Processed', modThread.hasLabel(P) === false, null);
+check('refused modification thread is marked UNREAD', modThread.isUnread() === true, null);
+check('refused modification thread got ONE error reply', modThread.repliesSent === 1, modThread.repliesSent);
+processModificationLabel_(RNR.LABELS.GURUWALK_MODIFY, RNR.SOURCE.GURUWALK);
+check('second run does NOT send a duplicate reply', modThread.repliesSent === 1, modThread.repliesSent);
+// A modification with a READABLE new language still applies normally (regression).
+resetWorld();
+__gmail.add([RNR.LABELS.GURUWALK_CONFIRM], __gmail.msg('Confirmed booking BARML333 on your tour', gwConfL('BARML333','Max','German')));
+processConfirmationLabel_(RNR.LABELS.GURUWALK_CONFIRM, RNR.SOURCE.GURUWALK);
+__gmail.add([RNR.LABELS.GURUWALK_MODIFY],
+  __gmail.msg('you have a modification on booking BARML333 on a tour', gwModL('BARML444','BARML333','Max','French')));
+processModificationLabel_(RNR.LABELS.GURUWALK_MODIFY, RNR.SOURCE.GURUWALK);
+check('readable-language modification still applies: new code added', idsOnList()['BARML444'] === true, Object.keys(idsOnList()));
+check('readable-language modification still applies: old code moved away', !idsOnList()['BARML333'], Object.keys(idsOnList()));
+
 console.log('--- Cancellation: booking removed, and confirmation grouped under Cancellations + archived ---');
 resetWorld();
 const conf = __gmail.add([RNR.LABELS.GYG_CONFIRM],
