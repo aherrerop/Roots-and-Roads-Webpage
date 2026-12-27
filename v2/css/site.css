@@ -590,14 +590,16 @@ body.cal-open { overflow: hidden; }
   .highlights { grid-template-columns: 1fr 1fr; gap: 14px 24px; }
   /* smaller tour title on phones so "Tour:" doesn't wrap awkwardly */
   .tour-title { font-size: clamp(1.4rem, 6.2vw, 1.85rem); line-height: 1.14; }
-  .hero-nav-inner { gap: 14px 22px; }
   .review-card { flex-basis: 85%; }
-  /* One-line banner on phones: tighten the tabs and collapse the languages
-     into a single "EN v" dropdown (tour/contact use the same banner, no hamburger). */
-  .topbar .nav { display: flex; justify-content: space-between; align-items: center; }
-  .nav-links { gap: 15px; }
-  .nav-links a { font-size: .7rem; letter-spacing: .09em; white-space: nowrap; }
-  .lang-toggle { display: inline-flex; }
+  /* One-line banner on phones: spread the three tabs AND the language dropdown
+     evenly across the full width (no bunching, no dead gap), keeping the normal
+     tab size. display:contents lets the tabs join the banner's own flex row, so
+     all four items share the space-between distribution. No hamburger. */
+  .hero-nav-inner { gap: 8px; }
+  .topbar .nav { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .nav-links { display: contents; }
+  .nav-links a { font-size: .82rem; letter-spacing: .07em; white-space: nowrap; }
+  .lang-toggle { display: inline-flex; font-size: .82rem; }
   .nav-lang { position: relative; }
   .nav-lang .lang-options {
     display: none; position: absolute; top: calc(100% + 10px); right: 0;
