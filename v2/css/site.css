@@ -57,8 +57,8 @@
   --fs-nav:         .82rem;   /* nav links */
 
   /* ============ HEADING SIZES ============ (Ctrl+F: HEADING SIZES) */
-  --fs-hero-title:    clamp(3rem, 7.4vw, 5.4rem);  /* "Roots & Roads" */
-  --fs-hero-tagline:  clamp(.95rem, 1.7vw, 1.15rem); /* "Trace the past…" */
+  --fs-hero-title:    clamp(2.4rem, 7.5vw, 6rem);   /* "Roots & Roads" */
+  --fs-hero-tagline:  clamp(1rem, 1.9vw, 1.5rem);   /* "Trace the past…" (Canva size) */
   --fs-tour-title:    clamp(1.9rem, 4vw, 2.8rem);  /* tour page H1 */
   --fs-serif-head:    clamp(1.9rem, 3.6vw, 2.7rem);/* "Rooted in History…" */
   --fs-section-label: 1rem;                        /* HIGHLIGHTS / THE ROUTE labels */
@@ -75,11 +75,11 @@
   --space-section:  clamp(48px, 7vw, 88px);        /* top/bottom padding of a .section */
 
   /* ============ HERO ============ (Ctrl+F: HERO) */
-  --hero-pad-top:     clamp(32px, 4vw, 58px);      /* navy above the hero content */
+  --hero-pad-top:     clamp(44px, 5vw, 68px);      /* blue margin ABOVE the photo = banner height */
   --hero-photo-h:     clamp(360px, 42vw, 520px);   /* height of the right-hand hero image */
   --hero-title-gap:   16px;                        /* gap: title -> tagline */
-  --hero-tagline-gap: clamp(44px, 7vw, 120px);     /* gap: tagline -> nav row */
-  --hero-nav-space:   var(--topbar-h);             /* navy margin below nav = banner height */
+  --hero-tagline-gap: clamp(10px, 1.5vw, 16px);    /* gap: hero text -> nav row */
+  --hero-nav-space:   clamp(6px, 1vw, 10px);       /* blue below nav (photo-bottom -> blue-bottom = banner height) */
 
   /* ============ TOP BAR / BANNER ============ */
   --topbar-h:        68px;                         /* sticky nav banner height (all tabs) */
@@ -194,7 +194,8 @@ a { color: inherit; }
   box-shadow: 0 2px 14px rgba(8,24,40,.18);
 }
 .topbar .nav { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; min-height: var(--topbar-h); }
-.topbar .nav-links { grid-column: 2; justify-self: center; }
+/* Tabs left-aligned (never centered), languages right — matches the hero nav */
+.topbar .nav-links { grid-column: 1; justify-self: start; }
 .topbar .nav-lang { grid-column: 3; justify-self: end; }
 .topbar .nav-toggle { grid-column: 3; justify-self: end; display: none; }
 .topbar--auto { transform: translateY(-100%); transition: transform .32s var(--ease); }
@@ -206,24 +207,29 @@ a { color: inherit; }
    Branding left, sharp-cornered photo right (NOT full height), nav at
    the base, navy margin below = banner height.
    ============================================================ */
-.hero { background: linear-gradient(158deg, #17496f 0%, var(--color-navy) 56%, var(--color-navy-dark) 100%); color: var(--color-cream); }
+.hero { background: linear-gradient(158deg, #17496f 0%, var(--color-navy) 65%); color: var(--color-cream); }
 .hero .container { padding-top: var(--hero-pad-top); padding-bottom: var(--hero-nav-space); }
 .hero-grid {
   display: grid; grid-template-columns: 1.04fr .96fr;
   gap: clamp(26px, 4vw, 56px); align-items: stretch;
 }
-.hero-left { display: flex; flex-direction: column; justify-content: flex-start; }
+/* Text column is the photo's height; each line is anchored to a fraction of it:
+   eyebrow near the top, title just above centre, slogan at ~3/4. */
+.hero-left { position: relative; height: var(--hero-photo-h); }
 .hero-kicker {
+  position: absolute; top: 9%; left: 0; right: 0;
   font-family: var(--font-display); font-weight: 500;
   letter-spacing: .22em; text-transform: uppercase;
-  font-size: var(--fs-eyebrow); opacity: .82; margin: 0 0 14px;
+  font-size: clamp(.72rem, 1.05vw, .92rem); opacity: .82; margin: 0;
 }
 .hero-title {
+  position: absolute; top: 28%; left: 0; right: 0;
   font-family: var(--font-display); font-weight: 600;
   font-size: var(--fs-hero-title); line-height: .92;
-  letter-spacing: -.01em; margin: 0 0 var(--hero-title-gap);
+  letter-spacing: -.01em; margin: 0;
 }
 .hero-tagline {
+  position: absolute; top: 73%; left: 0; right: 0;
   font-family: var(--font-display); font-weight: 600;
   text-transform: uppercase; letter-spacing: .05em;
   font-size: var(--fs-hero-tagline); opacity: .95; margin: 0;
@@ -231,12 +237,10 @@ a { color: inherit; }
 /* Sharp-cornered photo, fixed height (does not fill to the bottom) */
 .hero-photo { overflow: hidden; height: var(--hero-photo-h); align-self: start; }
 .hero-photo img { width: 100%; height: 100%; object-fit: cover; }
-/* Nav row sits below the grid, full width; navy margin below it */
-.hero-nav {
-  margin-top: var(--hero-tagline-gap);
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 18px 32px; flex-wrap: wrap;
-}
+/* Primary nav: one navy banner at full banner height (same as the other tabs).
+   Sits at the bottom of the hero at rest; sticks to the top on scroll. */
+.hero-nav { position: sticky; top: 0; z-index: 60; background: var(--color-navy); box-shadow: 0 2px 14px rgba(8,24,40,.18); }
+.hero-nav-inner { display: flex; align-items: center; justify-content: space-between; gap: 18px 32px; min-height: var(--topbar-h); }
 
 /* ============================================================
    HOME — GALLERY (wide banner + larger square trio) + lightbox
@@ -547,9 +551,12 @@ body.cal-open { overflow: hidden; }
    ============================================================ */
 @media (max-width: 880px) {
   .hero-grid { grid-template-columns: 1fr; gap: 0; }
-  .hero-left { order: 1; padding-top: 24px; }
+  .hero-left { order: 1; padding-top: 24px; position: static; height: auto; }
+  .hero-kicker, .hero-title, .hero-tagline { position: static; }
+  .hero-kicker { margin: 0 0 12px; }
+  .hero-title { margin: 0 0 var(--hero-title-gap); }
+  .hero-tagline { margin: 10px 0 0; }
   .hero-photo { order: 0; height: clamp(240px, 56vw, 360px); }
-  .hero-nav { margin-top: 24px; }
   .tour-grid { grid-template-columns: 1fr; row-gap: 0; }
   /* phone: flatten the left column into the grid so the booking card can sit
      between the intro and the highlights (booking before highlights) */
@@ -571,8 +578,12 @@ body.cal-open { overflow: hidden; }
   .testimonials { grid-template-columns: 1fr; }
   .card-trio { grid-template-columns: 1fr; }
   .tour-thumbs { grid-template-columns: repeat(2, 1fr); }
-  .highlights, .gtk, .cf-two { grid-template-columns: 1fr; }
-  .hero-nav { gap: 14px 22px; }
+  .gtk, .cf-two { grid-template-columns: 1fr; }
+  /* keep the highlights two-up on phones (short labels fit side by side) */
+  .highlights { grid-template-columns: 1fr 1fr; gap: 14px 24px; }
+  /* smaller tour title on phones so "Tour:" doesn't wrap awkwardly */
+  .tour-title { font-size: clamp(1.4rem, 6.2vw, 1.85rem); line-height: 1.14; }
+  .hero-nav-inner { gap: 14px 22px; }
   .review-card { flex-basis: 85%; }
 }
 /* "Loved by" badge: below desktop width the column is too narrow for one line,
