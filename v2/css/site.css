@@ -618,3 +618,29 @@ body.cal-open { overflow: hidden; }
   .tour-loved .tl-div { display: none; }
   .tour-loved .tl-sub { flex-basis: 100%; white-space: normal; }
 }
+
+/* ============================================================
+   LEGAL PAGES (Aviso legal · Privacy) — plain, readable prose
+   on the cream page, in the site's own colours and fonts.
+   ============================================================ */
+.legal { padding: clamp(28px, 5vw, 56px) 0 clamp(48px, 7vw, 80px); }
+.legal .container { max-width: 768px; }
+.legal h1 { font-family: var(--font-display); color: var(--color-navy); font-size: clamp(1.9rem, 4.4vw, 2.7rem); line-height: 1.12; margin: 0 0 6px; }
+.legal .legal-updated { color: var(--color-muted); font-size: var(--fs-small); margin: 0 0 10px; }
+.legal .legal-intro { color: var(--color-text); font-size: 1.02rem; line-height: 1.6; margin: 0 0 8px; }
+.legal h2 { font-family: var(--font-display); color: var(--color-navy); font-size: clamp(1.15rem, 2.4vw, 1.42rem); margin: 30px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--color-line); }
+.legal h3 { font-family: var(--font-display); color: var(--color-navy); font-size: 1.05rem; margin: 18px 0 2px; }
+.legal p, .legal li { color: var(--color-text); font-size: 1rem; line-height: 1.72; }
+.legal p { margin: 8px 0; }
+.legal ul { padding-left: 22px; margin: 8px 0; }
+.legal li { margin: 5px 0; }
+.legal a { color: var(--color-blue); text-decoration: underline; }
+/* Yellow highlight = a detail Roots & Roads still needs to fill in before this goes live. */
+.legal .fill { background: #fde6bf; color: #6a5314; padding: 1px 6px; border-radius: 4px; font-weight: 600; }
+.legal .legal-back { display: inline-block; margin-top: 8px; color: var(--color-blue); font-size: var(--fs-small); }
+
+/* Footer legal links row */
+.footer-legal { margin-top: 10px; font-size: var(--fs-small); opacity: .8; }
+.footer-legal a { color: inherit; text-decoration: none; }
+.footer-legal a:hover { text-decoration: underline; }
+.footer-legal .sep { opacity: .5; margin: 0 8px; }
