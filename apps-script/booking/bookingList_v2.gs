@@ -1504,6 +1504,11 @@ function parseWebsiteAlert_(message) {
   const dateKey = get(/DateKey:\s*(\d{4}-\d{2}-\d{2})/i);
   if (!bookingId || !dateKey) return null;   // not a parseable website alert
 
+  // The paid amount the site put on an "Income:" line (e.g. "Income: 46.80 EUR").
+  // Older alerts had no such line -> 0, exactly as before. Accept a comma decimal.
+  const incomeStr = get(/Income:\s*([0-9]+(?:[.,][0-9]+)?)/i);
+  const income = incomeStr ? Number(incomeStr.replace(',', '.')) : 0;
+
   return normalizeBooking_({
     name: get(/Name:\s*(.+)/i),
     phone: cleanPhone_(get(/Phone:\s*(.+)/i)),
@@ -1512,7 +1517,7 @@ function parseWebsiteAlert_(message) {
     time: normalizeTime_(get(/Time24:\s*([0-9: APM]+)/i) || get(/Time:\s*(.+)/i)),
     language: normalizeLanguage_(get(/Language:\s*(.+)/i)),
     source: RNR.SOURCE.WEBSITE,
-    income: 0,
+    income: income,
     bookingId: bookingId,
     notes: '',
     hasExplicitGuests: true, hasExplicitDate: true, hasExplicitTime: true, hasExplicitIncome: true
