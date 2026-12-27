@@ -321,7 +321,10 @@ function sessionStatus_(sessionId) {
 
 function fulfilIfPaid_(sessionId) {
   var secret = prop_("STRIPE_SECRET_KEY");
-  var s = stripe_("GET", "/checkout/sessions/" + encodeURIComponent(sessionId), null, secret);
+  // Expand the payment's charge so we also get its hosted receipt URL (receipt_url),
+  // which we pass to the guest's confirmation email as a "view / download receipt" link.
+  var s = stripe_("GET", "/checkout/sessions/" + encodeURIComponent(sessionId) +
+                         "?expand[0]=payment_intent.latest_charge", null, secret);
   if (s.error || s.payment_status !== "paid") return;
 
   // Fire-once: skip if we've already handled this session.
@@ -335,6 +338,15 @@ function fulfilIfPaid_(sessionId) {
   var currency = String(s.currency || "eur").toUpperCase();
   var bookingId = websiteBookingId_(sessionId);
 
+  // The hosted Stripe receipt for this payment (guest can view / print / save it as PDF).
+  // Best-effort: if the charge isn't expanded for any reason we just omit the receipt line.
+  var receiptUrl = "";
+  try {
+    var pi = s.payment_intent;
+    var charge = pi && pi.latest_charge;
+    receiptUrl = (charge && charge.receipt_url) || "";
+  } catch (e) { receiptUrl = ""; }
+
   // Hand the paid booking to the EXISTING booking system the SAME way every other
   // source does — by EMAIL. We send the "NEW WEBSITE RESERVATION" alert to the
   // management inbox; the booking system's own parser reads its machine lines
@@ -342,7 +354,7 @@ function fulfilIfPaid_(sessionId) {
   // never ask for manual entry. The alert IS the booking record, so if the send
   // fails we do NOT mark the session handled — a confirmation-page refresh retries.
   try {
-    sendReservationAlert_(cd, m, guests, amount, currency, bookingId, sessionId);
+    sendReservationAlert_(cd, m, guests, amount, currency, bookingId, sessionId, receiptUrl);
   } catch (e) {
     return;   // not marked handled -> a page refresh will send it again
   }
@@ -385,7 +397,7 @@ function humanDate_(ymd) {
 // DateKey / Time24 / Income lines let the booking system's parser reconstruct the
 // booking and write the row (income included). Subject + format match what the booking
 // system already recognizes and files under its Website-confirmations label.
-function sendReservationAlert_(cd, m, guests, amount, currency, bookingId, sessionId) {
+function sendReservationAlert_(cd, m, guests, amount, currency, bookingId, sessionId, receiptUrl) {
   // No payment / Stripe note on the reservation — the parser reads the labelled
   // lines below and stores the row with an empty Notes column.
   var body =
@@ -402,6 +414,8 @@ function sendReservationAlert_(cd, m, guests, amount, currency, bookingId, sessi
     "DateKey: " + (m.date || "") + "\n" +
     "Time24: " + to24h_(m.time || "") + "\n" +
     "Income: " + amount.toFixed(2) + " " + currency + "\n";
+  // Machine line: the hosted Stripe receipt the guest-confirmation email links to.
+  if (receiptUrl) body += "Receipt: " + receiptUrl + "\n";
   MailApp.sendEmail({ to: NOTIFY_EMAIL, subject: "NEW WEBSITE RESERVATION - Roots & Roads", body: body });
 }
 

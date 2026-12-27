@@ -1425,7 +1425,8 @@ function sendWebsiteConfirmationViaBrevo_(booking, params) {
       TOUR_TIME: normalizeTime_(booking.time),
       BOOKING_ID: booking.bookingId || '',
       GUESTS: String(booking.guests || ''),
-      MESSAGE: String(params.message || '')
+      MESSAGE: String(params.message || ''),
+      RECEIPT_URL: String(params.receiptUrl || '')   // Stripe hosted receipt, for a "view receipt" button
     }
   };
 
@@ -1560,6 +1561,16 @@ function parseWebsiteAlertEmail_(message) {
 }
 
 
+// Pull the Stripe receipt link out of our own website alert body (the "Receipt: https://..."
+// line). Returns '' when absent (older alerts, or a charge without a receipt) so the guest
+// email simply omits the receipt button.
+function parseWebsiteAlertReceipt_(message) {
+  const body = getBestMessageText_(message) || '';
+  const m = body.match(/Receipt:\s*(https?:\/\/\S+)/i);
+  return m ? String(m[1]).trim() : '';
+}
+
+
 // Send the website guest their Brevo confirmation exactly once per Booking ID, reusing this
 // project's working Brevo config. Fire-once via a Script Property so a thread with several
 // messages, or a re-run before the thread is finalized, can't email the guest twice.
@@ -1574,8 +1585,10 @@ function sendWebsiteGuestConfirmationOnce_(booking, message, props) {
   const email = parseWebsiteAlertEmail_(message);
   if (!email) { props.setProperty(key, 'no-email'); return; }   // nothing to send to
 
+  const receiptUrl = parseWebsiteAlertReceipt_(message);   // Stripe receipt link (may be '')
+
   try {
-    sendWebsiteConfirmationViaBrevo_(booking, { email: email, message: '' });
+    sendWebsiteConfirmationViaBrevo_(booking, { email: email, message: '', receiptUrl: receiptUrl });
     props.setProperty(key, '1');                   // sent -> never again
   } catch (e) {
     logError_('sendWebsiteGuestConfirmationOnce_', e, RNR.LABELS.WEB_CONFIRM);  // logged, not retried
