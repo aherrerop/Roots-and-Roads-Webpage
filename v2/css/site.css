@@ -550,10 +550,12 @@ body.cal-open { overflow: hidden; }
   .hero-left { order: 1; padding-top: 24px; }
   .hero-photo { order: 0; height: clamp(240px, 56vw, 360px); }
   .hero-nav { margin-top: 24px; }
-  .tour-grid { grid-template-columns: 1fr; }
-  /* phone: give the booking its own full-screen area and centre the box in it,
-     so the gap above (to the banner) and below (to the screen bottom) match */
-  .tour-grid > aside { align-self: auto; min-height: calc(100vh - var(--topbar-h)); display: flex; flex-direction: column; justify-content: center; }
+  .tour-grid { grid-template-columns: 1fr; row-gap: 0; }
+  /* phone: flatten the left column into the grid so the booking card can sit
+     between the intro and the highlights (booking before highlights) */
+  .tour-main { display: contents; }
+  .tour-main > .tour-block { order: 1; }
+  .tour-grid > aside { order: 0; align-self: auto; margin-top: var(--space-block); }
   .book { position: static; max-width: none; margin: 0; }
   .contact-grid { grid-template-columns: 1fr; }
   .review-summary { grid-template-columns: 1fr; gap: 24px; }
