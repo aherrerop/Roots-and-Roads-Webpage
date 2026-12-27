@@ -207,7 +207,8 @@ a { color: inherit; }
    Branding left, sharp-cornered photo right (NOT full height), nav at
    the base, navy margin below = banner height.
    ============================================================ */
-.hero { background: linear-gradient(158deg, #17496f 0%, var(--color-navy) 65%); color: var(--color-cream); }
+/* Diagonal brand gradient, with the bottom faded to solid navy so the hero and the nav banner below read as one continuous block. */
+.hero { background: linear-gradient(to bottom, rgba(16,58,92,0) 55%, var(--color-navy) 90%), linear-gradient(158deg, #17496f 0%, var(--color-navy) 65%); color: var(--color-cream); }
 .hero .container { padding-top: var(--hero-pad-top); padding-bottom: var(--hero-nav-space); }
 .hero-grid {
   display: grid; grid-template-columns: 1.04fr .96fr;
@@ -239,7 +240,8 @@ a { color: inherit; }
 .hero-photo img { width: 100%; height: 100%; object-fit: cover; }
 /* Primary nav: one navy banner at full banner height (same as the other tabs).
    Sits at the bottom of the hero at rest; sticks to the top on scroll. */
-.hero-nav { position: sticky; top: 0; z-index: 60; background: var(--color-navy); box-shadow: 0 2px 14px rgba(8,24,40,.18); }
+/* Same navy as the hero's faded bottom (one object at rest); the shadow casts only downward so there is no seam line where it meets the hero, while it still lifts off the page content once it sticks to the top. */
+.hero-nav { position: sticky; top: 0; z-index: 60; background: var(--color-navy); box-shadow: 0 10px 18px -10px rgba(8,24,40,.28); }
 .hero-nav-inner { display: flex; align-items: center; justify-content: space-between; gap: 18px 32px; min-height: var(--topbar-h); }
 
 /* ============================================================
