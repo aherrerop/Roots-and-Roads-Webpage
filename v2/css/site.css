@@ -57,8 +57,8 @@
   --fs-nav:         .82rem;   /* nav links */
 
   /* ============ HEADING SIZES ============ (Ctrl+F: HEADING SIZES) */
-  --fs-hero-title:    clamp(2.4rem, 7.5vw, 6rem);   /* "Roots & Roads" */
-  --fs-hero-tagline:  clamp(1rem, 1.9vw, 1.5rem);   /* "Trace the past…" (Canva size) */
+  --fs-hero-title:    clamp(2rem, 5.4vw, 4.5rem);   /* "Roots & Roads" (fits a screen-height hero) */
+  --fs-hero-tagline:  clamp(.95rem, 1.6vw, 1.25rem);/* "Trace the past…" */
   --fs-tour-title:    clamp(1.9rem, 4vw, 2.8rem);  /* tour page H1 */
   --fs-serif-head:    clamp(1.9rem, 3.6vw, 2.7rem);/* "Rooted in History…" */
   --fs-section-label: 1rem;                        /* HIGHLIGHTS / THE ROUTE labels */
@@ -76,7 +76,7 @@
 
   /* ============ HERO ============ (Ctrl+F: HERO) */
   --hero-pad-top:     clamp(44px, 5vw, 68px);      /* blue margin ABOVE the photo = banner height */
-  --hero-photo-h:     clamp(360px, 42vw, 520px);   /* height of the right-hand hero image */
+  --hero-photo-h:     clamp(300px, min(42vw, 50vh), 480px); /* photo height, capped to the screen so the hero never fills it */
   --hero-title-gap:   16px;                        /* gap: title -> tagline */
   --hero-tagline-gap: clamp(10px, 1.5vw, 16px);    /* gap: hero text -> nav row */
   --hero-nav-space:   clamp(6px, 1vw, 10px);       /* blue below nav (photo-bottom -> blue-bottom = banner height) */
@@ -98,7 +98,7 @@
   --book-bg:     var(--color-white);  /* card background (NOT the old dark beige) */
   --book-field:  #f1f3f5;             /* grey selector fields (GYG style) */
   --book-maxw:   370px;               /* compact card width */
-  --book-pad:    18px;                /* card inner padding */
+  --book-pad:    14px;                /* card inner padding */
   --book-radius: 16px;
 
   /* ============ EFFECTS ============ */
@@ -285,8 +285,10 @@ a { color: inherit; }
 /* ============================================================
    TOUR PAGE
    ============================================================ */
-.tour-title { font-family: var(--font-display); font-weight: 700; color: var(--color-navy); font-size: var(--fs-tour-title); margin: 0 0 clamp(22px,3vw,30px); line-height: 1.08; letter-spacing: -.01em; }
+.tour-title { font-family: var(--font-display); font-weight: 700; color: var(--color-navy); font-size: var(--fs-tour-title); margin: 0 0 clamp(14px,2vw,18px); line-height: 1.08; letter-spacing: -.01em; }
 .tour-grid { display: grid; grid-template-columns: 1.6fr .9fr; gap: var(--gap-grid); align-items: start; }
+/* Tour page only: tighten the space above the title so the whole booking card fits on screen at 100% zoom */
+.section:has(.tour-grid) { padding-top: clamp(18px, 2.4vw, 30px); }
 /* Let the booking column span the full row height so the sticky card can travel as you scroll */
 .tour-grid > aside { align-self: stretch; }
 
@@ -341,7 +343,7 @@ a { color: inherit; }
 .book-price b { font-family: var(--font-display); font-weight: 700; font-size: 1.5rem; color: var(--color-navy); }
 
 /* Grey selector fields (adult, children, date, language) — all identical */
-.book-field { display: flex; align-items: center; gap: 10px; width: 100%; background: var(--book-field); border: 1px solid transparent; border-radius: 10px; padding: 11px 14px; margin-bottom: 8px; font: inherit; color: var(--color-navy); cursor: pointer; text-align: left; }
+.book-field { display: flex; align-items: center; gap: 10px; width: 100%; background: var(--book-field); border: 1px solid transparent; border-radius: 10px; padding: 8px 14px; margin-bottom: 5px; font: inherit; color: var(--color-navy); cursor: pointer; text-align: left; }
 /* keep the hidden attribute winning over display:flex (children stays gone until adults change) */
 .book-field[hidden] { display: none; }
 .book-field .bf-ic { font-size: 1.05rem; display: inline-flex; width: 20px; }
@@ -374,7 +376,7 @@ a { color: inherit; }
 .stepper-ctrl button:disabled { opacity: .3; cursor: not-allowed; }
 .stepper-ctrl .count { min-width: 14px; text-align: center; font-weight: 700; color: var(--color-navy); }
 
-.book-cancel { display: flex; gap: 8px; align-items: flex-start; color: var(--color-text); font-size: .84rem; margin: 14px 0 0; }
+.book-cancel { display: flex; gap: 8px; align-items: flex-start; color: var(--color-text); font-size: .84rem; margin: 10px 0 0; }
 .book-cancel .bc-ic { color: var(--color-green); font-weight: 700; flex: none; }
 .book-cancel b { color: var(--color-navy); }
 
@@ -432,7 +434,7 @@ body.cal-open { overflow: hidden; }
 .slot:disabled { opacity: .5; cursor: not-allowed; text-decoration: line-through; }
 .slot-placeholder { color: var(--color-muted); font-size: .86rem; }
 /* chosen-time box + private tick share one row (saves a row vs. stacking) */
-.book-row2 { display: flex; align-items: center; gap: 10px; margin: 12px 0; }
+.book-row2 { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
 .bo-time { display: inline-flex; align-items: center; gap: 7px; background: var(--book-field); border: 1px solid transparent; border-radius: 9px; padding: 8px 13px; font: inherit; font-size: .92rem; font-weight: 700; color: var(--color-navy); cursor: pointer; }
 .bo-time[hidden] { display: none; }
 .bo-time .bf-ic { font-size: 1.05rem; }
@@ -440,7 +442,7 @@ body.cal-open { overflow: hidden; }
 .bo-time:not([hidden]) + .bo-private { margin-left: auto; }   /* when a time shows, push the tick to the right */
 .bo-private input { width: 17px; height: 17px; accent-color: var(--color-blue); }
 /* price breakdown */
-.bo-price { border-top: 1px solid var(--color-grey-line); padding-top: 12px; margin-top: 12px; }
+.bo-price { border-top: 1px solid var(--color-grey-line); padding-top: 10px; margin-top: 8px; }
 .bo-total-row { display: flex; align-items: baseline; justify-content: space-between; }
 .bo-total-row .bo-lab { color: var(--color-text); }
 .bo-total-row .bo-total { font-family: var(--font-display); font-weight: 700; font-size: 1.4rem; color: var(--color-navy); }
@@ -448,7 +450,7 @@ body.cal-open { overflow: hidden; }
 .bo-tax { color: var(--color-muted); font-size: .8rem; font-weight: 400; }
 
 /* Partner discount code */
-.bo-discount { margin-top: 10px; }
+.bo-discount { margin-top: 8px; }
 .bo-disc-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .bo-disc-toggle { background: none; border: 0; padding: 0; color: var(--color-blue); font-size: .85rem; font-weight: 600; cursor: pointer; text-decoration: underline; }
 .bo-disc-toggle:hover { color: var(--color-blue-dark); }
