@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Booking confirmed — Roots &amp; Roads</title>
+  <meta name="robots" content="noindex, follow" />
+  <link rel="icon" href="/images/Logo_v2.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,500;1,600&family=Permanent+Marker&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/v2/css/site.css" />
+  <style>
+    .confirm-wrap { max-width: 640px; margin: 0 auto; padding: clamp(40px, 8vw, 90px) 22px; text-align: center; }
+    .confirm-badge { width: 72px; height: 72px; border-radius: 50%; background: var(--color-green, #2e9c6a); color: #fff; display: grid; place-items: center; font-size: 2rem; margin: 0 auto 22px; }
+    .confirm-wrap h1 { font-family: var(--font-display); color: var(--color-navy); margin: 0 0 12px; }
+    .confirm-wrap p { color: var(--color-text); font-size: 1.05rem; }
+    .confirm-detail { margin: 26px auto 0; max-width: 420px; text-align: left; background: var(--book-field); border-radius: 12px; padding: 18px 20px; }
+    .confirm-detail div { display: flex; justify-content: space-between; padding: 6px 0; color: var(--color-navy); }
+    .confirm-detail div span:first-child { color: var(--color-muted); }
+    .confirm-actions { margin-top: 30px; }
+  </style>
+</head>
+<body>
+  <header class="topbar topbar--static">
+    <div class="container nav">
+      <ul class="nav-links">
+        <li><a href="/v2/">Home</a></li>
+        <li><a href="/v2/tour/">3-in-1 Tour</a></li>
+        <li><a href="/v2/contact/">Contact</a></li>
+      </ul>
+    </div>
+  </header>
+
+  <main class="confirm-wrap">
+    <div class="confirm-badge" aria-hidden="true">✓</div>
+    <h1>Thank you — your booking is confirmed</h1>
+    <p>We've emailed your confirmation. Please arrive a few minutes early at the meeting point; your guide will be waiting with a Roots &amp; Roads sign.</p>
+
+    <div class="confirm-detail" id="confirm-detail" hidden>
+      <div><span>Date</span><span id="cd-date">—</span></div>
+      <div><span>Time</span><span id="cd-time">—</span></div>
+      <div><span>Language</span><span id="cd-language">—</span></div>
+    </div>
+
+    <div class="confirm-actions">
+      <a class="btn-blue" href="/v2/tour/">Back to the tour</a>
+    </div>
+  </main>
+
+  <script>
+    // Optional: show the booked date/time by asking the backend about this
+    // Stripe session. Falls back silently to the generic message above.
+    (function () {
+      var CHECKOUT_ENDPOINT = "https://script.google.com/macros/s/AKfycbx3-cZ0kyD4s3yugaRRPy_gDLXPUhJdPRL-2UTLB5DkMCUgjlF-kx1iICrJx9NbBnhE7A/exec";
+      if (CHECKOUT_ENDPOINT.indexOf("REPLACE") !== -1) return;
+      var sid = new URLSearchParams(location.search).get("session_id");
+      if (!sid) return;
+      var cb = "rrcd_" + Date.now();
+      window[cb] = function (res) {
+        if (!res || !res.booking) return;
+        var b = res.booking;
+        if (b.date) document.getElementById("cd-date").textContent = b.date;
+        if (b.time) document.getElementById("cd-time").textContent = b.time;
+        if (b.language) document.getElementById("cd-language").textContent = b.language;
+        document.getElementById("confirm-detail").hidden = false;
+      };
+      var s = document.createElement("script");
+      s.src = CHECKOUT_ENDPOINT + "?action=status&session_id=" + encodeURIComponent(sid) + "&callback=" + cb;
+      document.body.appendChild(s);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <!-- flagpole -->
+  <path d="M5 3.4V21" stroke="#1a1a1a" stroke-width="1.7" stroke-linecap="round"/>
+  <!-- flag: white ground + black checker + black frame -->
+  <rect x="6.3" y="4" width="13.5" height="9.3" fill="#ffffff" stroke="#1a1a1a" stroke-width="1.1"/>
+  <g fill="#1a1a1a">
+    <rect x="6.3" y="4" width="3.375" height="3.1"/>
+    <rect x="13.05" y="4" width="3.375" height="3.1"/>
+    <rect x="9.675" y="7.1" width="3.375" height="3.1"/>
+    <rect x="16.425" y="7.1" width="3.375" height="3.1"/>
+    <rect x="6.3" y="10.2" width="3.375" height="3.1"/>
+    <rect x="13.05" y="10.2" width="3.375" height="3.1"/>
+  </g>
+</svg>
