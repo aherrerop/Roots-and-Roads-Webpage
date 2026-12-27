@@ -736,6 +736,11 @@ check('website alert date from DateKey',           wb && dateKey_(wb.date)==='20
 check('website alert routes to English Tours',     wb && languageToSheet_(wb.language)==='English Tours', null);
 check('website alert is a valid booking',          wb && isValidBooking_(wb), wb);
 check('a non-website email is not mis-parsed',     parseWebsiteAlert_(makeFakeMsg_('Booking - GYG', 'Se ha reservado tu producto'))===null, null);
+check('website alert without an Income line -> income 0', wb && wb.income===0, wb && wb.income);
+// A paid website alert carries an "Income:" line; the amount must reach the sheet.
+const webBodyInc = webBody.replace('Message:', 'Income: 46.80 EUR\n\nMessage:');
+const wbInc = parseWebsiteAlert_(makeFakeMsg_('NEW WEBSITE RESERVATION - Roots & Roads', webBodyInc));
+check('website alert reads Income (46.80) into income',  wbInc && Math.abs(wbInc.income-46.80)<0.001, wbInc && wbInc.income);
 
 console.log('--- A manually-added past tour with NO Booking ID must still move to Done ---');
 const mvSS=new __mock.MockSS('booking-move'); SpreadsheetApp._active=mvSS;

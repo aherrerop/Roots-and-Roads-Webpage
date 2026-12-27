@@ -14,7 +14,10 @@
    Script properties). Add these properties:
      STRIPE_SECRET_KEY     sk_test_...   (TEST key first; live later)
      RETURN_URL            https://rootsandroadsbcn.com/v2/booking-complete/
-   (Notification recipient is NOTIFY_EMAIL, set in code below.)
+     BREVO_API_KEY         xkeysib-...   (same value as the booking project)
+     BREVO_TEMPLATE_ID     <number>      (same value as the booking project)
+   (Notification recipient is NOTIFY_EMAIL, set in code below. The two
+    BREVO_* values are what sends the guest their confirmation email.)
    Then Deploy → New deployment → Web app → Execute as "Me",
    Access "Anyone". Copy the /exec URL into booking.js (CHECKOUT_ENDPOINT).
    ============================================================ */
@@ -24,15 +27,12 @@ var PRICE_ADULT = 25;   // € per adult
 var PRICE_CHILD = 2;    // € per child
 function privateTotal_(guests) { return Math.max(180, PRICE_ADULT * guests + 30); } // floor €180
 
-// Where new-booking notifications are sent (the management inbox) — used ONLY as a
-// fallback if the booking system can't accept the booking.
+// The management inbox. A paid booking is handed to the EXISTING booking system by
+// EMAIL to this address: we send the "NEW WEBSITE RESERVATION" alert (with machine
+// DateKey / Time24 / Income lines) and the booking system's own parser reads it and
+// writes the row — exactly like every other source. We never write its sheet, and we
+// never ask for anything to be entered by hand.
 var NOTIFY_EMAIL = "rootsandroadstours@gmail.com";
-
-// The EXISTING booking system's website endpoint (same web app as the availability
-// feed). A paid booking is POSTed here exactly like the old website did it: the
-// booking system saves it to the sheet, emails the guest their confirmation (Brevo),
-// and alerts management. We do NOT modify that system — we only call its endpoint.
-var BOOKING_ENDPOINT = "https://script.google.com/macros/s/AKfycbzGjk_fmnHOqlAmiOi8U2cTMBbkv6l7awGTEGicgwk5On88XeivaD4SlJzYWAl-aw7Z/exec";
 
 var STRIPE_API = "https://api.stripe.com/v1";
 
@@ -331,51 +331,26 @@ function fulfilIfPaid_(sessionId) {
   var m = s.metadata || {};
   var cd = s.customer_details || {};
   var guests = (parseInt(m.adults, 10) || 1) + (parseInt(m.children, 10) || 0);
-  var amount = (s.amount_total / 100).toFixed(2) + " " + String(s.currency || "eur").toUpperCase();
+  var amount = s.amount_total / 100;                       // numeric, e.g. 46.80
+  var currency = String(s.currency || "eur").toUpperCase();
+  var bookingId = websiteBookingId_(sessionId);
 
-  // Hand the paid booking to the EXISTING booking system, exactly as the old
-  // website did: it saves the booking, emails the guest (Brevo) and alerts
-  // management. The field names are the ones its website endpoint reads.
-  var params = {
-    name: cd.name || "",
-    email: cd.email || "",
-    phone: cd.phone || "",
-    guests: String(guests),
-    tour_date: m.date || "",
-    tour_time: m.time || "",
-    language: m.language || "",
-    source: "Website",
-    message: "Paid online via Stripe (" + amount + ")." +
-             (m.private === "yes" ? " PRIVATE tour." : "") +
-             " Stripe session " + sessionId
-  };
-
-  var ok = false;
+  // Hand the paid booking to the EXISTING booking system the SAME way every other
+  // source does — by EMAIL. We send the "NEW WEBSITE RESERVATION" alert to the
+  // management inbox; the booking system's own parser reads its machine lines
+  // (DateKey / Time24 / Income) and writes the row. We never write the sheet and
+  // never ask for manual entry. The alert IS the booking record, so if the send
+  // fails we do NOT mark the session handled — a confirmation-page refresh retries.
   try {
-    var resp = UrlFetchApp.fetch(BOOKING_ENDPOINT, {
-      method: "post", payload: params, followRedirects: true, muteHttpExceptions: true
-    });
-    var body = String(resp.getContentText() || "");
-    // "OK" = saved (+ its own guest/management emails). "BUSY" = the booking
-    // system itself emailed management the raw details for manual entry.
-    ok = (body.indexOf("OK") !== -1 || body.indexOf("BUSY") !== -1);
-  } catch (e) { ok = false; }
-
-  // Safety net: if the booking system didn't take it, make sure management
-  // still learns of the PAID booking so it's entered by hand (never lost).
-  if (!ok) {
-    try {
-      MailApp.sendEmail(
-        NOTIFY_EMAIL,
-        "PAID WEBSITE BOOKING — add manually (" + (m.date || "") + " " + (m.time || "") + ")",
-        "A paid Stripe booking could not be saved automatically — please add it by hand.\n\n" +
-        "Name:     " + params.name + "\nEmail:    " + params.email + "\nPhone:    " + params.phone +
-        "\nGuests:   " + guests + "\nDate:     " + params.tour_date + "\nTime:     " + params.tour_time +
-        "\nLanguage: " + params.language + "\nPaid:     " + amount +
-        "\nStripe session: " + sessionId
-      );
-    } catch (e2) { /* nothing more we can do */ }
+    sendReservationAlert_(cd, m, guests, amount, currency, bookingId, sessionId);
+  } catch (e) {
+    return;   // not marked handled -> a page refresh will send it again
   }
+
+  // Guest confirmation via Brevo's transactional template — clean: no payment note,
+  // no message (the site never collects one). Best-effort: a mail hiccup must never
+  // block anything (the reservation is already with the booking system).
+  try { sendGuestConfirmation_(cd, m, guests, bookingId); } catch (e) {}
 
   // If a partner discount code was used, log it to the commission ledger
   // (best-effort — a ledger hiccup must never block the booking).
@@ -384,9 +359,86 @@ function fulfilIfPaid_(sessionId) {
     catch (e) { logLedgerError_("logDiscountUse_", e, sessionId); }
   }
 
-  // Mark handled either way, so a buyer refreshing the confirmation page can't
-  // trigger a duplicate booking.
+  // Mark handled, so a buyer refreshing the confirmation page can't double-send.
   PropertiesService.getScriptProperties().setProperty(cacheKey, "1");
+}
+
+/* ---- Fulfilment helpers ------------------------------------------- */
+
+// A stable, unique website booking id derived from the Stripe session, so the alert
+// email and the guest confirmation share one reference and reprocessing the alert
+// never creates a duplicate. Matches the booking system's "RR" + hash style.
+function websiteBookingId_(sessionId) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, String(sessionId));
+  var hash = Utilities.base64EncodeWebSafe(bytes).replace(/[^A-Z0-9]/gi, "").slice(0, 9).toUpperCase();
+  return "RR" + hash;
+}
+
+// Format a "yyyy-MM-dd" string as "EEE, d MMM yyyy" (e.g. Wed, 30 Dec 2026).
+function humanDate_(ymd) {
+  var p = String(ymd || "").split("-");
+  if (p.length !== 3) return String(ymd || "");
+  var d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+  return Utilities.formatDate(d, "Europe/Madrid", "EEE, d MMM yyyy");
+}
+
+// Email the management inbox the "NEW WEBSITE RESERVATION" alert. The machine-readable
+// DateKey / Time24 / Income lines let the booking system's parser reconstruct the
+// booking and write the row (income included). Subject + format match what the booking
+// system already recognizes and files under its Website-confirmations label.
+function sendReservationAlert_(cd, m, guests, amount, currency, bookingId, sessionId) {
+  var note = "Paid online via Stripe (" + amount.toFixed(2) + " " + currency + ")." +
+             (m.private === "yes" ? " PRIVATE tour." : "") +
+             " Stripe session " + sessionId;
+  var body =
+    "A new website reservation has been received.\n\n" +
+    "Language: " + (m.language || "") + "\n" +
+    "Name: " + (cd.name || "") + "\n" +
+    "Email: " + (cd.email || "") + "\n" +
+    "Phone: " + (cd.phone || "") + "\n" +
+    "Guests: " + guests + "\n" +
+    "Tour date: " + humanDate_(m.date || "") + "\n" +
+    "Time: " + (m.time || "") + "\n" +
+    "Source: Website\n" +
+    "Booking ID: " + bookingId + "\n" +
+    "DateKey: " + (m.date || "") + "\n" +
+    "Time24: " + (m.time || "") + "\n" +
+    "Income: " + amount.toFixed(2) + " " + currency + "\n\n" +
+    "Message:\n" + note;
+  MailApp.sendEmail({ to: NOTIFY_EMAIL, subject: "NEW WEBSITE RESERVATION - Roots & Roads", body: body });
+}
+
+// Send the guest their confirmation through Brevo's transactional template — the SAME
+// template the booking system uses, but with NO payment note and NO message (the site
+// never collects one). Best-effort; needs BREVO_API_KEY + BREVO_TEMPLATE_ID in this
+// project's Script properties (same values as the booking project).
+function sendGuestConfirmation_(cd, m, guests, bookingId) {
+  var email = String(cd.email || "").trim();
+  if (!email) return;
+  var apiKey = prop_("BREVO_API_KEY");
+  var templateId = Number(prop_("BREVO_TEMPLATE_ID"));
+  if (!apiKey || !templateId) return;   // not configured yet -> skip quietly
+
+  var payload = {
+    to: [{ email: email, name: cd.name || "" }],
+    templateId: templateId,
+    params: {
+      NAME: cd.name || "",
+      TOUR_DATE: humanDate_(m.date || ""),
+      TOUR_TIME: m.time || "",
+      BOOKING_ID: bookingId,
+      GUESTS: String(guests),
+      MESSAGE: ""
+    }
+  };
+  var res = UrlFetchApp.fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "post",
+    contentType: "application/json",
+    headers: { "api-key": apiKey },
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true
+  });
+  if (res.getResponseCode() >= 300) throw new Error("Brevo error: " + res.getContentText());
 }
 
 /* ---- Stripe REST call via UrlFetch -------------------------------- */
