@@ -1525,23 +1525,60 @@ function parseWebsiteAlert_(message) {
 }
 
 
-// Mark every website-alert thread Processed (like OTA confirmations), and re-insert its booking
-// if it's somehow missing from the sheet. doPost is the authority — it writes the row before
-// the alert is sent — so upsert with allowUpdate=false never disturbs an existing row or a
-// manager's edits.
+// Turn every website-alert thread into a booking row AND the guest's confirmation email, then
+// mark it Processed (like OTA confirmations). The Stripe backend writes no sheet row and sends
+// no guest email — it only emails this alert — so this pass is the SINGLE place a website
+// booking becomes a row + a guest confirmation. upsert uses allowUpdate=false so it never
+// disturbs an existing row or a manager's edits; the guest email is fire-once per Booking ID
+// and best-effort, so it can never block the row or the thread being finalized.
 function processWebsiteConfirmations_() {
   const threads = getThreadsSafe_(RNR.LABELS.WEB_CONFIRM);
+  const props = PropertiesService.getScriptProperties();
   for (const thread of threads) {
     if (!runHasTimeLeft_()) break;
     try {
       thread.getMessages().forEach(m => {
         const b = parseWebsiteAlert_(m);
-        if (b && isValidBooking_(b)) upsertActiveBooking_(b, false);  // self-heal only if absent
+        if (!b || !isValidBooking_(b)) return;
+        upsertActiveBooking_(b, false);                  // self-heal only if absent
+        sendWebsiteGuestConfirmationOnce_(b, m, props);  // guest email: fire-once + best-effort
       });
-      finalizeThreadProcessed_(thread);   // doPost already handled it; stop re-scanning
+      finalizeThreadProcessed_(thread);   // stop re-scanning this alert
     } catch (e) {
       logError_('processWebsiteConfirmations_', e, RNR.LABELS.WEB_CONFIRM);
     }
+  }
+}
+
+
+// Pull the guest's email out of our own website alert body (the "Email: a@b.com" line).
+// Returns '' when the line is absent so the caller can skip quietly.
+function parseWebsiteAlertEmail_(message) {
+  const body = getBestMessageText_(message) || '';
+  const m = body.match(/Email:\s*([^\s<>]+@[^\s<>]+)/i);
+  return m ? cleanText_(m[1]) : '';
+}
+
+
+// Send the website guest their Brevo confirmation exactly once per Booking ID, reusing this
+// project's working Brevo config. Fire-once via a Script Property so a thread with several
+// messages, or a re-run before the thread is finalized, can't email the guest twice.
+// Best-effort: a send failure is logged, never thrown, so it can never block the row upsert
+// or the thread being marked Processed (the row is the record; the email is secondary).
+function sendWebsiteGuestConfirmationOnce_(booking, message, props) {
+  const bookingId = booking.bookingId || '';
+  if (!bookingId) return;
+  const key = 'webconf_' + bookingId;
+  if (props.getProperty(key)) return;              // already handled this booking
+
+  const email = parseWebsiteAlertEmail_(message);
+  if (!email) { props.setProperty(key, 'no-email'); return; }   // nothing to send to
+
+  try {
+    sendWebsiteConfirmationViaBrevo_(booking, { email: email, message: '' });
+    props.setProperty(key, '1');                   // sent -> never again
+  } catch (e) {
+    logError_('sendWebsiteGuestConfirmationOnce_', e, RNR.LABELS.WEB_CONFIRM);  // logged, not retried
   }
 }
 

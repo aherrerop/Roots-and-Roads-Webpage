@@ -347,10 +347,9 @@ function fulfilIfPaid_(sessionId) {
     return;   // not marked handled -> a page refresh will send it again
   }
 
-  // Guest confirmation via Brevo's transactional template — clean: no payment note,
-  // no message (the site never collects one). Best-effort: a mail hiccup must never
-  // block anything (the reservation is already with the booking system).
-  try { sendGuestConfirmation_(cd, m, guests, bookingId); } catch (e) {}
+  // The guest confirmation email is sent by the BOOKING system, which holds the working
+  // Brevo keys, when its parser processes the reservation alert above. We deliberately do
+  // NOT send it from here, so the guest is never emailed twice and there is one sender.
 
   // If a partner discount code was used, log it to the commission ledger
   // (best-effort — a ledger hiccup must never block the booking).
@@ -387,9 +386,8 @@ function humanDate_(ymd) {
 // booking and write the row (income included). Subject + format match what the booking
 // system already recognizes and files under its Website-confirmations label.
 function sendReservationAlert_(cd, m, guests, amount, currency, bookingId, sessionId) {
-  var note = "Paid online via Stripe (" + amount.toFixed(2) + " " + currency + ")." +
-             (m.private === "yes" ? " PRIVATE tour." : "") +
-             " Stripe session " + sessionId;
+  // No payment / Stripe note on the reservation — the parser reads the labelled
+  // lines below and stores the row with an empty Notes column.
   var body =
     "A new website reservation has been received.\n\n" +
     "Language: " + (m.language || "") + "\n" +
@@ -402,10 +400,20 @@ function sendReservationAlert_(cd, m, guests, amount, currency, bookingId, sessi
     "Source: Website\n" +
     "Booking ID: " + bookingId + "\n" +
     "DateKey: " + (m.date || "") + "\n" +
-    "Time24: " + (m.time || "") + "\n" +
-    "Income: " + amount.toFixed(2) + " " + currency + "\n\n" +
-    "Message:\n" + note;
+    "Time24: " + to24h_(m.time || "") + "\n" +
+    "Income: " + amount.toFixed(2) + " " + currency + "\n";
   MailApp.sendEmail({ to: NOTIFY_EMAIL, subject: "NEW WEBSITE RESERVATION - Roots & Roads", body: body });
+}
+
+// Convert a "3:30 PM" / "10:30 AM" clock to a true 24-hour "HH:MM" for the machine
+// Time24 line. Anything already 24-hour (or unrecognised) is passed through unchanged.
+function to24h_(t) {
+  var s = String(t || "").trim();
+  var m = s.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (!m) return s;
+  var h = Number(m[1]) % 12;
+  if (/PM/i.test(m[3])) h += 12;
+  return (h < 10 ? "0" : "") + h + ":" + m[2];
 }
 
 // Send the guest their confirmation through Brevo's transactional template — the SAME
