@@ -119,8 +119,10 @@
 
         <!-- RIGHT: compact booking card (reuses live availability) -->
         <aside>
-          <!-- Share: sits just above the top-right corner of the booking box
-               (GetYourGuide-style). Opens the share panel near the page bottom. -->
+          <!-- Share button + booking box share ONE sticky wrapper, so they slide
+               down the page together as you scroll. The Share sits just above the
+               card's top-right corner (GetYourGuide-style). -->
+          <div class="book-sticky">
           <div class="tour-actions">
             <button type="button" class="share-btn" id="share-btn" aria-haspopup="dialog" aria-expanded="false">
               <svg class="share-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
@@ -220,6 +222,7 @@
             <input type="hidden" id="tour_date" name="tour_date" />
             <input type="hidden" id="tour_time" name="tour_time" />
           </form>
+          </div><!-- /.book-sticky -->
         </aside>
       </div>
 
