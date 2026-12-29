@@ -30,6 +30,37 @@
     <changefreq>weekly</changefreq>
     <priority>0.9</priority>
   </url>
+  <!-- V2 site (the redesign that is becoming the main public site) -->
+  <url>
+    <loc>https://rootsandroadsbcn.com/v2/</loc>
+    <lastmod>2026-12-29</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://rootsandroadsbcn.com/v2/tour/</loc>
+    <lastmod>2026-12-29</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://rootsandroadsbcn.com/v2/contact/</loc>
+    <lastmod>2026-12-29</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://rootsandroadsbcn.com/v2/legal/</loc>
+    <lastmod>2026-12-29</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+  </url>
+  <url>
+    <loc>https://rootsandroadsbcn.com/v2/privacy/</loc>
+    <lastmod>2026-12-29</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+  </url>
   <url>
     <loc>https://rootsandroadsbcn.com/en/3-days-in-barcelona-itinerary/</loc>
     <lastmod>2026-07-01</lastmod>

@@ -6,11 +6,179 @@
   <title>Barcelona 3-in-1 Walking Tour: Sagrada Família, Gaudí &amp; Gothic Quarter — Roots &amp; Roads</title>
   <meta name="description" content="One small-group walking tour of Barcelona's three essentials: Sagrada Família, Gaudí's modernisme and the Gothic Quarter, with a local guide. From €25." />
   <link rel="canonical" href="https://rootsandroadsbcn.com/v2/tour/" />
+
+  <!-- Open Graph / Twitter: controls how the page looks when shared (WhatsApp,
+       Facebook, iMessage, Slack) and feeds a clean title/image to AI answers. -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Roots and Roads" />
+  <meta property="og:locale" content="en" />
+  <meta property="og:url" content="https://rootsandroadsbcn.com/v2/tour/" />
+  <meta property="og:title" content="Barcelona 3-in-1 Walking Tour: Sagrada Família, Gaudí &amp; Gothic Quarter — Roots and Roads" />
+  <meta property="og:description" content="Barcelona's three essentials in one small-group walk with a local guide: Sagrada Família, Gaudí's modernisme and the Gothic Quarter. From €25." />
+  <meta property="og:image" content="https://rootsandroadsbcn.com/images/sf_8.webp" />
+  <meta property="og:image:alt" content="The Sagrada Família basilica in Barcelona" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Barcelona 3-in-1 Walking Tour: Sagrada Família, Gaudí &amp; Gothic Quarter" />
+  <meta name="twitter:description" content="Barcelona's three essentials in one small-group walk with a local guide. From €25." />
+  <meta name="twitter:image" content="https://rootsandroadsbcn.com/images/sf_8.webp" />
   <link rel="icon" href="/images/Logo_v2.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,500;1,600&family=Permanent+Marker&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/v2/css/site.css" />
+
+  <!-- Structured data (JSON-LD). One @graph that tells Google and AI engines what
+       this is: the business (TravelAgency + sameAs across every platform), the
+       bookable €25 tour (Product + Offer + 4.8/550 rating that matches the page),
+       the 10-stop route (TouristTrip itinerary), the breadcrumb, and an FAQ whose
+       answers are all visible on the page. Keep the numbers in step with the page. -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TravelAgency",
+        "@id": "https://rootsandroadsbcn.com/#org",
+        "name": "Roots and Roads",
+        "alternateName": "Roots & Roads",
+        "url": "https://rootsandroadsbcn.com/",
+        "logo": "https://rootsandroadsbcn.com/images/Logo_v2.svg",
+        "image": "https://rootsandroadsbcn.com/images/sf_8.webp",
+        "description": "Small-group and private walking tours of Barcelona led by local guides, connecting Sagrada Família, Gaudí's modernisme and the Gothic Quarter in one route.",
+        "email": "info@rootsandroadsbcn.com",
+        "telephone": "+34934520142",
+        "areaServed": { "@type": "City", "name": "Barcelona" },
+        "address": {
+          "@type": "PostalAddress",
+          "addressLocality": "Barcelona",
+          "addressRegion": "Catalonia",
+          "addressCountry": "ES"
+        },
+        "sameAs": [
+          "https://www.instagram.com/rootsandroadsbcn/",
+          "https://www.facebook.com/rootsandroadsbcn",
+          "https://www.tiktok.com/@rootsandroadsbcn",
+          "https://www.guruwalk.com/walks/66324-barcelona-highlights-free-tour-sagrada-familia-passeig-de-gracia-gothic-quarter",
+          "https://www.getyourguide.com/barcelona-l45/barcelona-ultimate-tour-sagrada-familia-gaudi-old-town-t1389311/",
+          "https://www.viator.com/tours/Barcelona/Barcelona-Walking-Tour-Local-led-Sagrada-Familia-Gaudi-Gothic/d562-5631527P3",
+          "https://www.tripadvisor.com/Attraction_Review-g187497-d34233218-Reviews-Roots_and_Roads-Barcelona_Catalonia.html",
+          "https://www.airbnb.es/experiences/6949562",
+          "https://www.meetup.com/roots-and-roads/"
+        ]
+      },
+      {
+        "@type": "WebSite",
+        "@id": "https://rootsandroadsbcn.com/#website",
+        "url": "https://rootsandroadsbcn.com/",
+        "name": "Roots and Roads",
+        "inLanguage": "en",
+        "publisher": { "@id": "https://rootsandroadsbcn.com/#org" }
+      },
+      {
+        "@type": "Product",
+        "@id": "https://rootsandroadsbcn.com/v2/tour/#product",
+        "name": "Barcelona 3-in-1 Walking Tour: Sagrada Família, Gaudí & Gothic Quarter",
+        "description": "One small-group walking tour of Barcelona's three essentials: Sagrada Família, Gaudí's modernisme and the Gothic Quarter, with a local guide. From €25.",
+        "image": [
+          "https://rootsandroadsbcn.com/images/sf_8.webp",
+          "https://rootsandroadsbcn.com/images/batllo_v1.webp",
+          "https://rootsandroadsbcn.com/images/revamp/placa_rei.webp"
+        ],
+        "brand": { "@id": "https://rootsandroadsbcn.com/#org" },
+        "category": "Walking tour",
+        "url": "https://rootsandroadsbcn.com/v2/tour/",
+        "offers": {
+          "@type": "Offer",
+          "price": "25",
+          "priceCurrency": "EUR",
+          "availability": "https://schema.org/InStock",
+          "url": "https://rootsandroadsbcn.com/v2/tour/",
+          "priceValidUntil": "2027-12-31",
+          "seller": { "@id": "https://rootsandroadsbcn.com/#org" }
+        },
+        "aggregateRating": {
+          "@type": "AggregateRating",
+          "ratingValue": "4.8",
+          "reviewCount": "550",
+          "bestRating": "5",
+          "worstRating": "1"
+        }
+      },
+      {
+        "@type": "TouristTrip",
+        "@id": "https://rootsandroadsbcn.com/v2/tour/#trip",
+        "name": "Barcelona 3-in-1 Walking Tour: Sagrada Família, Gaudí & Gothic Quarter",
+        "description": "Three of Barcelona's icons in one walk: trace the city from Gaudí's Eixample to the medieval heart of the Old Town, with a local guide in a small group.",
+        "touristType": ["First-time visitors", "Couples", "Families", "Solo travellers"],
+        "provider": { "@id": "https://rootsandroadsbcn.com/#org" },
+        "itinerary": {
+          "@type": "ItemList",
+          "numberOfItems": 10,
+          "itemListElement": [
+            { "@type": "ListItem", "position": 1, "name": "Sagrada Família" },
+            { "@type": "ListItem", "position": 2, "name": "Casa Milà" },
+            { "@type": "ListItem", "position": 3, "name": "Casa Batlló" },
+            { "@type": "ListItem", "position": 4, "name": "Casa Amatller" },
+            { "@type": "ListItem", "position": 5, "name": "Casa Lleó i Morera" },
+            { "@type": "ListItem", "position": 6, "name": "Plaça Catalunya" },
+            { "@type": "ListItem", "position": 7, "name": "Catedral de Barcelona" },
+            { "@type": "ListItem", "position": 8, "name": "Casa de l'Ardiaca" },
+            { "@type": "ListItem", "position": 9, "name": "Plaça Sant Felip Neri" },
+            { "@type": "ListItem", "position": 10, "name": "Plaça del Rei" }
+          ]
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://rootsandroadsbcn.com/v2/" },
+          { "@type": "ListItem", "position": 2, "name": "3-in-1 Tour", "item": "https://rootsandroadsbcn.com/v2/tour/" }
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://rootsandroadsbcn.com/v2/tour/#faq",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How much does the tour cost?",
+            "acceptedAnswer": { "@type": "Answer", "text": "The walking tour is €25 per adult and €2 per child, with all taxes and fees included." }
+          },
+          {
+            "@type": "Question",
+            "name": "Which languages is the tour available in?",
+            "acceptedAnswer": { "@type": "Answer", "text": "English, Spanish, French, German and Italian." }
+          },
+          {
+            "@type": "Question",
+            "name": "Where does the tour start?",
+            "acceptedAnswer": { "@type": "Answer", "text": "At Av. de Gaudí, 2, by the Sagrada Família — look for the blue umbrella." }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I cancel my booking?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Yes — free cancellation up to 24 hours in advance for a full refund." }
+          },
+          {
+            "@type": "Question",
+            "name": "Is the tour wheelchair-accessible?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Yes, the walking route is wheelchair-accessible." }
+          },
+          {
+            "@type": "Question",
+            "name": "Are private groups available?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Yes. Private groups are available on request, alongside the regular small-group public tour." }
+          },
+          {
+            "@type": "Question",
+            "name": "Is the metro ticket included?",
+            "acceptedAnswer": { "@type": "Answer", "text": "No. The short metro ride on the route is not included — bring a metro ticket." }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
 
@@ -231,9 +399,9 @@
         <h2 class="section-label">What travelers loved</h2>
         <div class="review-summary">
           <div class="rs-score">
-            <div class="rs-num">4.9<span>/5</span></div>
+            <div class="rs-num">4.8<span>/5</span></div>
             <div class="rs-stars" aria-hidden="true">★★★★★</div>
-            <div class="rs-count">Based on 418 reviews</div>
+            <div class="rs-count">Based on 550+ reviews across GetYourGuide &amp; GuruWalk</div>
           </div>
           <div class="rs-bars">
             <div class="rs-bar"><span class="rs-cat">Guide</span><span class="rs-track"><span class="rs-fill" style="width:98%"></span></span><span class="rs-val">4.9</span></div>
