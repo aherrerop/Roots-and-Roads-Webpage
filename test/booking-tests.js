@@ -994,6 +994,20 @@ check('Viator no readable language anywhere: flagged uncertain', viBad && viBad.
   check('replyOncePerError_: a DIFFERENT error still replies', other===true && sent.length===2, sent.length);
 })();
 
+console.log('--- Website: a partner discount code is recorded in the booking Notes ---');
+const _webAlert = (code) => [
+  'A new website reservation has been received.', '',
+  'Language: English', 'Name: Test Guest', 'Email: t@e.com', 'Phone: +34600000000',
+  'Guests: 2', 'Tour date: Wed, 30 Dec 2026', 'Time: 10:30 AM', 'Source: Website',
+  'Booking ID: RRCODE1', 'DateKey: 2026-12-30', 'Time24: 10:30', 'Income: 45.00 EUR'
+].concat(code ? ['Discount code: ' + code] : []).join('\n');
+const wCode = parseWebsiteAlert_(makeFakeMsg_('NEW WEBSITE RESERVATION - Roots & Roads', _webAlert('RR0713GH2')));
+check('Website parser: discount code lands in Notes', wCode && wCode.notes === 'Discount RR0713GH2', wCode && wCode.notes);
+const wNone = parseWebsiteAlert_(makeFakeMsg_('NEW WEBSITE RESERVATION - Roots & Roads', _webAlert('')));
+check('Website parser: no code -> empty Notes', wNone && wNone.notes === '', wNone && JSON.stringify(wNone.notes));
+const wmCode = parseWebsiteAlertMessage_(makeFakeMsg_('NEW WEBSITE RESERVATION - Roots & Roads', _webAlert('RR0713GH2')), 'confirm');
+check('Website (backup parser): discount code in Notes', wmCode && /Discount RR0713GH2/.test(wmCode.notes || ''), wmCode && wmCode.notes);
+
 console.log('--- REAL cancellation / modification emails (per source) ---');
 // GYG cancellation (real format).
 const gygCancelReal = ['GYGRFQLWK73H ha sido cancelada', 'Hola, proveedor:',

@@ -105,6 +105,12 @@ function setupCommissionLedger() {
       "Partner", "Commission %", "Guide cost €", "Gross − Guide €", "Tax €",
       "Net (Gross − Guide − Tax) €", "Commission on gross €", "Commission on net €"
     ]]).setFontWeight("bold");
+    // Extra booking columns (raw, written by the backend) — mirror the BookingSheet
+    // row so a ledger line can be matched to its booking. Placed AFTER the money
+    // formulas (G–N) so those are never shifted.
+    sh.getRange("O1:T1").setValues([[
+      "Booking ID", "Tour date", "Time", "Language", "Guest name", "Guest email"
+    ]]).setFontWeight("bold");
     sh.getRange("G2").setFormula('=ARRAYFORMULA(IF(C2:C="","",IFERROR(VLOOKUP(C2:C,Rates!$A$8:$C,2,FALSE),"— not in table —")))');
     sh.getRange("H2").setFormula('=ARRAYFORMULA(IF(C2:C="","",IFERROR(VLOOKUP(C2:C,Rates!$A$8:$C,3,FALSE),0)))');
     sh.getRange("I2").setFormula('=ARRAYFORMULA(IF(F2:F="","",Rates!$B$3))');
@@ -209,6 +215,14 @@ function logDiscountUse_(s, m, guests) {
   sh.getRange(row, 1, 1, 6).setValues([[
     new Date(), (m.discount_code || ""), suffix, s.id, guests, (s.amount_total / 100)
   ]]);
+  // Extra booking columns O–T — appended AFTER the formula block (G–N) so those
+  // array formulas are never disturbed. They mirror the BookingSheet row, so a
+  // ledger line can be matched to its booking (Booking ID is the shared key).
+  var cd = s.customer_details || {};
+  sh.getRange(row, 15, 1, 6).setValues([[
+    websiteBookingId_(s.id), (m.date || ""), (m.time || ""),
+    (m.language || ""), (cd.name || ""), (cd.email || "")
+  ]]);
 }
 
 function logLedgerError_(where, e, ctx) {
@@ -217,6 +231,69 @@ function logLedgerError_(where, e, ctx) {
     var sh = ss.getSheetByName("Errors"); if (!sh) return;
     sh.appendRow([new Date(), where, String(e && e.message ? e.message : e), ctx || ""]);
   } catch (ignore) {}
+}
+
+/* ---- Reconciler: catch any discounted booking missing from the ledger --------
+   fulfilIfPaid_ logs a discount best-effort and still marks the session handled
+   even if the ledger write failed — so a hiccup could permanently miss a row.
+   This re-reads recent PAID Stripe sessions that carried a discount code and
+   appends any whose Stripe ref is not already in the ledger. Idempotent: it
+   dedupes on the Stripe session id (column D), so it is safe to run as often as
+   you like. Run it from the editor, or install the daily trigger below. Returns a
+   short summary string. */
+function reconcileDiscountLedger() {
+  var secret = prop_("STRIPE_SECRET_KEY");
+  var ss = ledger_();
+  if (!secret) return "Not configured: STRIPE_SECRET_KEY is missing.";
+  if (!ss) return "Not configured: LEDGER_ID is missing (run setupCommissionLedger).";
+
+  // Every Stripe ref already in the ledger (both tabs), so we never double-log.
+  var have = {};
+  ["Partners", "Unassigned"].forEach(function (name) {
+    var sh = ss.getSheetByName(name);
+    if (!sh || sh.getLastRow() < 2) return;
+    sh.getRange(2, 4, sh.getLastRow() - 1, 1).getValues().forEach(function (r) {
+      var ref = String(r[0] || "").trim();
+      if (ref) have[ref] = true;
+    });
+  });
+
+  // Walk recent checkout sessions (last ~60 days), newest first, one page at a time.
+  var sinceSec = Math.floor((Date.now() - 60 * 86400000) / 1000);
+  var added = 0, scanned = 0, startingAfter = "";
+  for (var page = 0; page < 20; page++) {
+    var path = "/checkout/sessions?limit=100&created[gte]=" + sinceSec;
+    if (startingAfter) path += "&starting_after=" + encodeURIComponent(startingAfter);
+    var res = stripe_("GET", path, null, secret);
+    if (res.error || !res.data || !res.data.length) break;
+
+    for (var i = 0; i < res.data.length; i++) {
+      var s = res.data[i];
+      scanned++;
+      var m = s.metadata || {};
+      if (s.payment_status !== "paid") continue;   // only paid bookings are real
+      if (!m.discount_code) continue;               // only discounted ones belong in the ledger
+      if (have[s.id]) continue;                     // already logged — skip
+      var guests = (parseInt(m.adults, 10) || 1) + (parseInt(m.children, 10) || 0);
+      try { logDiscountUse_(s, m, guests); have[s.id] = true; added++; }
+      catch (e) { logLedgerError_("reconcileDiscountLedger", e, s.id); }
+    }
+
+    if (!res.has_more) break;
+    startingAfter = res.data[res.data.length - 1].id;
+  }
+
+  return "Ledger reconcile: scanned " + scanned + " session(s), added " + added + " missing discount row(s).";
+}
+
+// Install a once-a-day trigger that runs reconcileDiscountLedger. Run ONCE from the
+// editor (safe to re-run — it clears any previous copy first).
+function installDailyLedgerReconcile() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === "reconcileDiscountLedger") ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger("reconcileDiscountLedger").timeBased().everyDays(1).atHour(4).create();
+  return "Daily ledger reconcile installed (runs ~4am Europe/Madrid).";
 }
 
 /* ---- Browser entry point (JSONP, so there are no CORS problems) ---- */
@@ -398,8 +475,9 @@ function humanDate_(ymd) {
 // booking and write the row (income included). Subject + format match what the booking
 // system already recognizes and files under its Website-confirmations label.
 function sendReservationAlert_(cd, m, guests, amount, currency, bookingId, sessionId, receiptUrl) {
-  // No payment / Stripe note on the reservation — the parser reads the labelled
-  // lines below and stores the row with an empty Notes column.
+  // The parser reads the labelled lines below. A partner discount code (when one
+  // was used) is carried on its own line so the booking row shows it in Notes and
+  // a reconciler can match the booking to its commission-ledger entry.
   var body =
     "A new website reservation has been received.\n\n" +
     "Language: " + (m.language || "") + "\n" +
@@ -416,6 +494,8 @@ function sendReservationAlert_(cd, m, guests, amount, currency, bookingId, sessi
     "Income: " + amount.toFixed(2) + " " + currency + "\n";
   // Machine line: the hosted Stripe receipt the guest-confirmation email links to.
   if (receiptUrl) body += "Receipt: " + receiptUrl + "\n";
+  // Machine line: the partner discount code, so the booking row records it in Notes.
+  if (m.discount_code) body += "Discount code: " + m.discount_code + "\n";
   MailApp.sendEmail({ to: NOTIFY_EMAIL, subject: "NEW WEBSITE RESERVATION - Roots & Roads", body: body });
 }
 

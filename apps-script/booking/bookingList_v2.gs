@@ -1555,6 +1555,10 @@ function parseWebsiteAlert_(message) {
   const incomeStr = get(/Income:\s*([0-9]+(?:[.,][0-9]+)?)/i);
   const income = incomeStr ? Number(incomeStr.replace(',', '.')) : 0;
 
+  // Partner discount code (optional): record it in Notes so the sheet shows which
+  // booking used which code, and a ledger reconcile can match the two.
+  const discountCode = get(/Discount code:\s*(\S+)/i);
+
   return normalizeBooking_({
     name: get(/Name:\s*(.+)/i),
     phone: cleanPhone_(get(/Phone:\s*(.+)/i)),
@@ -1566,7 +1570,7 @@ function parseWebsiteAlert_(message) {
     source: RNR.SOURCE.WEBSITE,
     income: income,
     bookingId: bookingId,
-    notes: '',
+    notes: discountCode ? ('Discount ' + discountCode) : '',
     hasExplicitGuests: true, hasExplicitDate: true, hasExplicitTime: true, hasExplicitIncome: true
   });
 }
@@ -6101,6 +6105,9 @@ function parseWebsiteAlertMessage_(msg, mode) {
   const languageText = extractFirst_(text, [/Language:\s*([^\n\r]+)/i]);
   const bookingId = extractFirst_(text, [/Booking ID:\s*([A-Z0-9-]+)/i]);
   const message = extractFirst_(text, [/Message:\s*([\s\S]*)/i]);
+  // Partner discount code (optional): record it in Notes so the sheet shows which
+  // booking used which code, and a ledger reconcile can match the two.
+  const discountCode = extractFirst_(text, [/Discount code:\s*(\S+)/i]);
 
   return normalizeBooking_({
     name,
@@ -6113,7 +6120,7 @@ function parseWebsiteAlertMessage_(msg, mode) {
     source: RNR.SOURCE.WEBSITE,
     income: 0,
     bookingId,
-    notes: message,
+    notes: [message, discountCode ? ('Discount ' + discountCode) : ''].filter(Boolean).join(' · '),
     hasExplicitGuests: Boolean(guests),
     hasExplicitDate: Boolean(dateText),
     hasExplicitTime: Boolean(timeText),
