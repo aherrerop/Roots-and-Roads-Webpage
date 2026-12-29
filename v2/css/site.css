@@ -644,3 +644,39 @@ body.cal-open { overflow: hidden; }
 .footer-legal a { color: inherit; text-decoration: none; }
 .footer-legal a:hover { text-decoration: underline; }
 .footer-legal .sep { opacity: .5; margin: 0 8px; }
+
+/* ============================================================
+   SHARE — a small "Share" button that sits just above the top-right
+   corner of the booking box, and the panel it opens (GetYourGuide-style).
+   ============================================================ */
+/* The button: right-aligned so it lines up with the booking card's right edge. */
+.tour-actions { display: flex; justify-content: flex-end; max-width: var(--book-maxw); margin: 0 0 10px auto; }
+.share-btn { display: inline-flex; align-items: center; gap: 8px; background: none; border: 0; padding: 4px 2px; font: inherit; font-family: var(--font-display); font-weight: 600; color: var(--color-navy); cursor: pointer; }
+.share-btn span { text-decoration: underline; text-underline-offset: 3px; }
+.share-btn .share-ic { width: 18px; height: 18px; flex: none; }
+.share-btn:hover { color: var(--color-blue); }
+
+/* The panel: a small centred dialog over a dimmed page. */
+.share-modal { position: fixed; inset: 0; z-index: 120; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.share-modal[hidden] { display: none; }
+.share-backdrop { position: absolute; inset: 0; background: rgba(14,40,60,.45); }
+.share-panel { position: relative; background: var(--color-white); border-radius: var(--radius-sm); width: min(420px, 100%); box-shadow: var(--shadow-lg); overflow: hidden; }
+
+/* Header: close (×) on the left, "Share" centred — matching the reference. */
+.share-head { position: relative; display: flex; align-items: center; justify-content: center; padding: 15px 16px; border-bottom: 1px solid var(--color-grey-line); }
+.share-title { font-family: var(--font-display); font-weight: 700; font-size: 1.12rem; color: var(--color-navy); }
+.share-close { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); background: none; border: 0; font-size: 1.7rem; line-height: 1; color: var(--color-navy); cursor: pointer; padding: 4px 10px; }
+
+/* One row per destination, divided by thin lines like the reference. */
+.share-list { list-style: none; margin: 0; padding: 0; }
+.share-list li + li { border-top: 1px solid var(--color-grey-line); }
+.share-opt { display: flex; align-items: center; gap: 16px; width: 100%; padding: 15px 20px; background: none; border: 0; font: inherit; color: var(--color-navy); text-decoration: none; cursor: pointer; text-align: left; }
+.share-opt:hover { background: var(--book-field); }
+.share-opt-ic { display: inline-flex; width: 24px; height: 24px; flex: none; color: var(--color-navy); }
+.share-opt-ic svg { width: 100%; height: 100%; }
+.share-opt-lab { font-family: var(--font-display); font-weight: 600; font-size: 1rem; }
+
+/* Phones: the booking box is full-width, so let the button hug the right edge too. */
+@media (max-width: 880px) {
+  .tour-actions { max-width: none; }
+}

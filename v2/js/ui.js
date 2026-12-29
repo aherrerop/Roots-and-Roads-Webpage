@@ -128,4 +128,77 @@
     window.addEventListener("resize", updateArrows);
     updateArrows();
   }
+
+  /* ---- Share panel ----------------------------------------- */
+  // The "Share" button above the booking box opens a small panel with the
+  // usual destinations. The link + prefilled text are built from THIS page,
+  // so every share points at our own Roots & Roads tour page — never a third
+  // party's. Guarded on the button, so this file stays inert on other pages.
+  var shareBtn = document.getElementById("share-btn");
+  var shareModal = document.getElementById("share-modal");
+  if (shareBtn && shareModal) {
+    // Canonical page URL (falls back to the address bar, minus any #hash/query).
+    var canon = document.querySelector('link[rel="canonical"]');
+    var shareUrl = (canon && canon.href) || (location.origin + location.pathname);
+    // Share text = the page title, which already carries "— Roots & Roads".
+    var shareText = (document.title || "Roots & Roads").trim();
+    var eu = encodeURIComponent(shareUrl);
+    var et = encodeURIComponent(shareText);
+
+    // Point each destination at our page.
+    function setHref(id, href) { var a = document.getElementById(id); if (a) a.setAttribute("href", href); }
+    setHref("share-email", "mailto:?subject=" + et + "&body=" + encodeURIComponent(shareText + "\n\n" + shareUrl));
+    setHref("share-fb", "https://www.facebook.com/sharer/sharer.php?u=" + eu);
+    setHref("share-wa", "https://wa.me/?text=" + encodeURIComponent(shareText + " " + shareUrl));
+    setHref("share-tw", "https://twitter.com/intent/tweet?text=" + et + "&url=" + eu);
+
+    function openShare() {
+      shareModal.hidden = false;
+      shareBtn.setAttribute("aria-expanded", "true");
+      document.body.style.overflow = "hidden";
+    }
+    function closeShare() {
+      shareModal.hidden = true;
+      shareBtn.setAttribute("aria-expanded", "false");
+      document.body.style.overflow = "";
+    }
+    shareBtn.addEventListener("click", openShare);
+    shareModal.querySelectorAll("[data-share-close]").forEach(function (el) {
+      el.addEventListener("click", closeShare);
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && !shareModal.hidden) closeShare();
+    });
+
+    // Copy link: write to the clipboard, confirm inline, then restore the label.
+    var copyBtn = document.getElementById("share-copy");
+    var copyLab = document.getElementById("share-copy-lab");
+    if (copyBtn && copyLab) {
+      var restoreT;
+      var confirmCopy = function () {
+        copyLab.textContent = "Link copied!";
+        clearTimeout(restoreT);
+        restoreT = setTimeout(function () { copyLab.textContent = "Copy link"; }, 1800);
+      };
+      var fallbackCopy = function () {
+        var ta = document.createElement("textarea");
+        ta.value = shareUrl; ta.style.position = "fixed"; ta.style.opacity = "0";
+        document.body.appendChild(ta); ta.focus(); ta.select();
+        try { document.execCommand("copy"); confirmCopy(); } catch (e) {}
+        document.body.removeChild(ta);
+      };
+      copyBtn.addEventListener("click", function () {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(shareUrl).then(confirmCopy, fallbackCopy);
+        } else {
+          fallbackCopy();
+        }
+      });
+    }
+
+    // Clicking a share destination closes the panel (it opens in a new tab / app).
+    shareModal.querySelectorAll("a.share-opt").forEach(function (a) {
+      a.addEventListener("click", function () { setTimeout(closeShare, 0); });
+    });
+  }
 })();

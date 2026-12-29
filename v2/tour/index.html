@@ -119,6 +119,15 @@
 
         <!-- RIGHT: compact booking card (reuses live availability) -->
         <aside>
+          <!-- Share: sits just above the top-right corner of the booking box
+               (GetYourGuide-style). Opens the share panel near the page bottom. -->
+          <div class="tour-actions">
+            <button type="button" class="share-btn" id="share-btn" aria-haspopup="dialog" aria-expanded="false">
+              <svg class="share-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
+              <span>Share</span>
+            </button>
+          </div>
+
           <form class="book" id="booking-form" novalidate>
             <!-- Guests: adults + children in one popover (GetYourGuide-style) -->
             <div class="book-field guest-field" id="guest-field" role="button" tabindex="0" aria-haspopup="true" aria-expanded="false">
@@ -362,6 +371,51 @@
     <div class="checkout-panel" role="dialog" aria-modal="true" aria-label="Secure payment">
       <button type="button" class="checkout-close" data-co-close aria-label="Close">&times;</button>
       <div id="checkout-embed"><!-- Stripe embedded checkout mounts here --></div>
+    </div>
+  </div>
+
+  <!-- Share panel (GetYourGuide-style): copy the link or share to the usual apps.
+       The link + prefilled text are built from this page in ui.js, so they always
+       point at Roots & Roads' own tour page. -->
+  <div class="share-modal" id="share-modal" hidden>
+    <div class="share-backdrop" data-share-close></div>
+    <div class="share-panel" role="dialog" aria-modal="true" aria-labelledby="share-title">
+      <div class="share-head">
+        <button type="button" class="share-close" data-share-close aria-label="Close">&times;</button>
+        <span class="share-title" id="share-title">Share</span>
+      </div>
+      <ul class="share-list">
+        <li>
+          <button type="button" class="share-opt" id="share-copy">
+            <span class="share-opt-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 15l6-6"/><path d="M11.5 6.5l1-1a4 4 0 0 1 6 6l-1 1"/><path d="M12.5 17.5l-1 1a4 4 0 0 1-6-6l1-1"/></svg></span>
+            <span class="share-opt-lab" id="share-copy-lab">Copy link</span>
+          </button>
+        </li>
+        <li>
+          <a class="share-opt" id="share-email" href="#">
+            <span class="share-opt-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 5 8-5"/></svg></span>
+            <span class="share-opt-lab">Email</span>
+          </a>
+        </li>
+        <li>
+          <a class="share-opt" id="share-fb" href="#" target="_blank" rel="noopener">
+            <span class="share-opt-ic"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13.5 21v-7h2.3l.4-2.9h-2.7V9.2c0-.8.2-1.4 1.4-1.4h1.4V5.2c-.3 0-1.2-.1-2.1-.1-2.1 0-3.5 1.3-3.5 3.6V11.1H8.2V14h2.4v7h2.9z"/></svg></span>
+            <span class="share-opt-lab">Facebook</span>
+          </a>
+        </li>
+        <li>
+          <a class="share-opt" id="share-wa" href="#" target="_blank" rel="noopener">
+            <span class="share-opt-ic"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3.6a8.4 8.4 0 0 0-7.2 12.8L4 20.4l4.2-1.1A8.4 8.4 0 1 0 12 3.6zm0 1.5a6.9 6.9 0 0 1 5.9 10.5l-.2.3.7 2.6-2.7-.7-.3.2A6.9 6.9 0 1 1 12 5.1zm3.9 8.6c-.2-.1-1.2-.6-1.4-.7s-.3-.1-.5.1-.5.7-.6.8-.3.2-.5.1a5.6 5.6 0 0 1-1.7-1 6.2 6.2 0 0 1-1.1-1.4c-.1-.2 0-.3.1-.4l.3-.4.2-.4v-.4l-.7-1.6c-.2-.4-.3-.4-.5-.4h-.4a.8.8 0 0 0-.6.3 2.4 2.4 0 0 0-.7 1.8 4.2 4.2 0 0 0 .9 2.2 9.5 9.5 0 0 0 3.6 3.2c1.3.5 1.8.5 2.4.5a2 2 0 0 0 1.3-.9 1.7 1.7 0 0 0 .1-.9c-.1-.2-.2-.2-.5-.4z"/></svg></span>
+            <span class="share-opt-lab">WhatsApp</span>
+          </a>
+        </li>
+        <li>
+          <a class="share-opt" id="share-tw" href="#" target="_blank" rel="noopener">
+            <span class="share-opt-ic"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M17.5 3h3.1l-6.8 7.8L22 21h-6.3l-4.9-6.4L5.1 21H2l7.3-8.3L2 3h6.4l4.4 5.9L17.5 3zm-1.1 16.1h1.7L7.7 4.8H5.9z"/></svg></span>
+            <span class="share-opt-lab">X (Twitter)</span>
+          </a>
+        </li>
+      </ul>
     </div>
   </div>
 
