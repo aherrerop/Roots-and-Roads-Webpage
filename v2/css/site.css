@@ -347,7 +347,10 @@ a { color: inherit; }
    BOOKING CARD  (Ctrl+F: BOOKING CARD) — compact, GYG-style, white
    Reuses the live availability endpoint (see booking.js).
    ============================================================ */
-.book { background: var(--book-bg); border: 1px solid var(--color-grey-line); border-radius: var(--book-radius); padding: var(--book-pad); position: sticky; top: calc(var(--topbar-h) + 16px); max-width: var(--book-maxw); margin-left: auto; box-shadow: var(--shadow-sm); }
+/* The Share button + booking card ride together in .book-sticky, which is the
+   sticky element now (so the Share slides down the page with the card). */
+.book-sticky { position: sticky; top: calc(var(--topbar-h) + 16px); }
+.book { background: var(--book-bg); border: 1px solid var(--color-grey-line); border-radius: var(--book-radius); padding: var(--book-pad); max-width: var(--book-maxw); margin-left: auto; box-shadow: var(--shadow-sm); }
 .book-price { font-size: 1rem; color: var(--color-text); margin: 0 0 14px; }
 .book-price b { font-family: var(--font-display); font-weight: 700; font-size: 1.5rem; color: var(--color-navy); }
 
@@ -574,6 +577,8 @@ body.cal-open { overflow: hidden; }
   .tour-main { display: contents; }
   .tour-main > .tour-block { order: 1; }
   .tour-grid > aside { order: 0; align-self: auto; margin-top: var(--space-block); }
+  /* Phone: nothing sticks — the card (and the Share above it) flow inline. */
+  .book-sticky { position: static; }
   .book { position: static; max-width: none; margin: 0; }
   .contact-grid { grid-template-columns: 1fr; }
   .review-summary { grid-template-columns: 1fr; gap: 24px; }
