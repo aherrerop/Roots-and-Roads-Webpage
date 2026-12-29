@@ -7,10 +7,73 @@
   <meta name="description" content="Walk Barcelona with a local guide. Sagrada Família, Gaudí and the Gothic Quarter in one small-group tour. Trace the past, explore the present." />
   <link rel="canonical" href="https://rootsandroadsbcn.com/v2/" />
   <link rel="icon" href="/images/Logo_v2.svg" />
+
+  <!-- Open Graph / Twitter: how the home page looks when shared and in AI answers. -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Roots and Roads" />
+  <meta property="og:locale" content="en" />
+  <meta property="og:url" content="https://rootsandroadsbcn.com/v2/" />
+  <meta property="og:title" content="Roots and Roads — Discover Barcelona on foot" />
+  <meta property="og:description" content="Walk Barcelona with a local guide. Sagrada Família, Gaudí and the Gothic Quarter in one small-group tour." />
+  <meta property="og:image" content="https://rootsandroadsbcn.com/images/sf_8.webp" />
+  <meta property="og:image:alt" content="The Sagrada Família basilica in Barcelona" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Roots and Roads — Discover Barcelona on foot" />
+  <meta name="twitter:description" content="Sagrada Família, Gaudí and the Gothic Quarter in one small-group walking tour, with a local guide." />
+  <meta name="twitter:image" content="https://rootsandroadsbcn.com/images/sf_8.webp" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,500;1,600&family=Permanent+Marker&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/v2/css/site.css" />
+
+  <!-- Structured data: the business entity (TravelAgency + sameAs) and the website.
+       The same #org id is referenced from the tour page, so Google and AI engines
+       read every page as one business. Keep sameAs in step with the real profiles. -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TravelAgency",
+        "@id": "https://rootsandroadsbcn.com/#org",
+        "name": "Roots and Roads",
+        "alternateName": "Roots & Roads",
+        "url": "https://rootsandroadsbcn.com/",
+        "logo": "https://rootsandroadsbcn.com/images/Logo_v2.svg",
+        "image": "https://rootsandroadsbcn.com/images/sf_8.webp",
+        "description": "Small-group and private walking tours of Barcelona led by local guides, connecting Sagrada Família, Gaudí's modernisme and the Gothic Quarter in one route.",
+        "email": "info@rootsandroadsbcn.com",
+        "telephone": "+34934520142",
+        "areaServed": { "@type": "City", "name": "Barcelona" },
+        "address": {
+          "@type": "PostalAddress",
+          "addressLocality": "Barcelona",
+          "addressRegion": "Catalonia",
+          "addressCountry": "ES"
+        },
+        "sameAs": [
+          "https://www.instagram.com/rootsandroadsbcn/",
+          "https://www.facebook.com/rootsandroadsbcn",
+          "https://www.tiktok.com/@rootsandroadsbcn",
+          "https://www.guruwalk.com/walks/66324-barcelona-highlights-free-tour-sagrada-familia-passeig-de-gracia-gothic-quarter",
+          "https://www.getyourguide.com/barcelona-l45/barcelona-ultimate-tour-sagrada-familia-gaudi-old-town-t1389311/",
+          "https://www.viator.com/tours/Barcelona/Barcelona-Walking-Tour-Local-led-Sagrada-Familia-Gaudi-Gothic/d562-5631527P3",
+          "https://www.tripadvisor.com/Attraction_Review-g187497-d34233218-Reviews-Roots_and_Roads-Barcelona_Catalonia.html",
+          "https://www.airbnb.es/experiences/6949562",
+          "https://www.meetup.com/roots-and-roads/"
+        ]
+      },
+      {
+        "@type": "WebSite",
+        "@id": "https://rootsandroadsbcn.com/#website",
+        "url": "https://rootsandroadsbcn.com/",
+        "name": "Roots and Roads",
+        "inLanguage": "en",
+        "publisher": { "@id": "https://rootsandroadsbcn.com/#org" }
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
 
