@@ -1372,6 +1372,7 @@ function apiTours_(p) {
       full,
       needsSecondGuide: full && shift.assigned.length < 2,
       needsMoreGuides: full && shift.assigned.length < guidesWanted,
+      understaffed: full && shift.assigned.length < guidesNeededFor_(fullCount),   // red outline ONLY until enough guides for 20/guide
       guidesWanted: guidesWanted,
       guide: shift.assigned[0] || '',   // slot-1 guide, so a co-guide's save credits the right tab
       secondGuide: shift.secondGuide || '',
@@ -1478,6 +1479,7 @@ function apiTours_(p) {
         full,
         needsSecondGuide: full && shift.assigned.length < 2,
         needsMoreGuides: full && shift.assigned.length < guidesWanted,
+        understaffed: full && shift.assigned.length < guidesNeededFor_(fullCount),   // red outline ONLY until enough guides for 20/guide
         guidesWanted: guidesWanted,
         secondGuide: shift.secondGuide || '',
         extraGuides: shift.extraGuides || [],
@@ -3590,6 +3592,7 @@ function apiHistory_(p) {
       checkedGuests: bookings.reduce((s, b) => s + (b.checked ? Number(b.checkedIn || 0) : 0), 0),
       full, needsSecondGuide: false,          // History is retrospective — no "assign a guide" prompt
       needsMoreGuides: false,
+      understaffed: full && shift.assigned.length < guidesNeededFor_(fullCount),   // past tours: red only if it actually ran short-staffed
       guidesWanted: guidesWanted,             // still sent so the N-way check-in split renders here
       secondGuide: shift.secondGuide || '',
       extraGuides: shift.extraGuides || [],
@@ -6617,6 +6620,19 @@ function guidesWantedFor_(count) {
   const n = Number(count || 0);
   if (n < cap) return 1;
   return Math.min(4, Math.floor(n / cap) + 1);
+}
+
+// Guides NEEDED to keep every guide at or under the full-tour cap (max 20 guests each):
+// ceil(people / cap), capped at 4 (the split-check-in max). This is the real "is it
+// short-staffed?" bar, and it differs from guidesWantedFor_ (which wants a 2nd guide the
+// instant a tour reaches 20): here a single guide WITH 20 guests is fine — 20 is the max,
+// not an overflow. A tour is UNDER-staffed (red outline) only when a guide would carry
+// MORE than 20: 20->1, 21..40->2, 41..60->3, 61..80->4.
+function guidesNeededFor_(count) {
+  const cap = Number(PORTAL.TOUR_FULL_THRESHOLD) || 20;
+  const n = Number(count || 0);
+  if (n <= 0) return 1;
+  return Math.min(4, Math.ceil(n / cap));
 }
 
 // Work out which cards should show the red "Full" outline. The twist: one guide

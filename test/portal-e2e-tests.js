@@ -128,6 +128,24 @@ const rFull = apiTours_({ token: token });
 const shFull = (rFull.allTours || []).find(s => s.dateKey === DATE && s.time === '14:00' && s.language === 'English');
 check('a 20-guest group tour is flagged full (red outline)', shFull && shFull.full === true, shFull && [shFull && shFull.bookedGuests, shFull && shFull.full]);
 check('a full tour with <2 guides flags needsSecondGuide', shFull && shFull.needsSecondGuide === true, shFull && shFull.needsSecondGuide);
+// RED OUTLINE rule: a 20+ tour is flagged (understaffed) ONLY until it has enough guides for
+// "max 20 guests per guide" = ceil(people/20). guidesNeededFor_ is that bar (differs from
+// guidesWantedFor_, which wants a 2nd guide the instant a tour reaches 20).
+check('guidesNeededFor_ = ceil(people/20) capped at 4 (20->1, 40->2, 60->3)',
+  guidesNeededFor_(19) === 1 && guidesNeededFor_(20) === 1 && guidesNeededFor_(21) === 2 && guidesNeededFor_(40) === 2 && guidesNeededFor_(41) === 3 && guidesNeededFor_(60) === 3 && guidesNeededFor_(85) === 4,
+  [guidesNeededFor_(19), guidesNeededFor_(20), guidesNeededFor_(21), guidesNeededFor_(40), guidesNeededFor_(41), guidesNeededFor_(60), guidesNeededFor_(85)]);
+check('a full tour with no guide yet is understaffed (gets the red outline)', shFull && shFull.full === true && shFull.understaffed === true, shFull && [(shFull.assigned || []).length, shFull.understaffed]);
+// The headline case: a 20-guest tour with ONE guide is AT capacity (max 20 per guide), so it
+// is still "full" but NOT understaffed -> the red outline is gone. Only short-staffed big tours
+// stay red. (Fresh 16:00 slot so this doesn't depend on the 14:00 tour's split-save state.)
+en.getRange(en.getLastRow() + 1, 1, 1, 9).setValues([
+  ['Cap Twenty', '+34600222000', 20, new Date(DATE + 'T12:00:00'), '4:00 PM', 'GetYourGuide', 300, 'GYGCAP20', '']]);
+apiAssign_({ token: token, dateKey: DATE, time: '16:00', language: 'English', guide: 'Carlos', force: '1' });
+const shCap = (apiTours_({ token: token }).allTours || []).find(s => s.dateKey === DATE && s.time === '16:00' && s.language === 'English');
+check('a 20-guest tour with ONE guide is full but NOT understaffed (20/guide = at capacity, no red)',
+  shCap && shCap.full === true && (shCap.assigned || []).length === 1 && shCap.understaffed === false,
+  shCap && [shCap.bookedGuests, (shCap.assigned || []).length, shCap.full, shCap.understaffed]);
+apiAssign_({ token: token, dateKey: DATE, time: '16:00', language: 'English', guide: '', force: '1' });   // release Carlos so later weekly-default tests see him free
 const shSmall = (rFull.allTours || []).find(s => s.dateKey === DATE && s.time === '12:00' && s.language === 'English');
 check('a small (<20) group tour is NOT full', shSmall && shSmall.full === false, shSmall && [shSmall && shSmall.bookedGuests, shSmall && shSmall.full]);
 // Children are FREE up to 5: 19 adults + 5 children = 19 toward the cap -> NOT full.

@@ -252,10 +252,12 @@ check('a guide on vacation shows the 🌴 dot (and stays selectable)', /vacation
 check('the assign option value stays the plain guide name (dot is display-only)', /value="'\+esc\(o\.name\)\+'"[\s\S]*?>'\+d\+esc\(o\.name\)/.test(html), null);
 check('a day move is offered (date input) and passed to the move call', /class="mvsel mv-date"/.test(html) && /toDate: dateChange\? toDate : ""/.test(html), null);
 check('guides (not managers) get a green tour with guests, red when empty', /const peopleCls = MANAGER \? '' : \(Number\(t\.bookedGuests\)>0 \? ' has-people' : ' no-people'\)/.test(html) && /\.tour\.has-people\{/.test(html) && /\.tour\.no-people\{/.test(html), null);
-// A FULL (20+) tour gets a red outline + a "Full — add 2nd guide, reopen" badge,
-// on BOTH the guide portal cards and the manager tour cards (both use tourCard).
-check('a full (20+) tour gets a red outline class + Full badge',
-  /const fullCls = t\.full \? ' full' : ''/.test(html) && /\.tour\.full\{/.test(html) &&
+// A FULL (20+) tour is flagged red ONLY while it still lacks guides for the 20-per-guide
+// rule (t.understaffed). The red outline + "Full — add a guide" badge both key off that flag.
+check('the red outline + Full badge show ONLY while a full tour is understaffed',
+  /const understaffed = \(t\.understaffed!==undefined\) \? !!t\.understaffed : !!t\.full/.test(html) &&
+  /const fullCls = understaffed \? ' full' : ''/.test(html) && /\.tour\.full\{/.test(html) &&
+  /if\(understaffed\)\{/.test(html) &&
   /chips = '<span class="chip fullbadge"/.test(html), null);
 // B: a full card offers one labelled guide dropdown PER WANTED GUIDE (20->2, 40->3, 60->4),
 // rendered in a loop up to guidesWanted; each select posts its slot.
@@ -264,11 +266,13 @@ check('a full card renders one labelled Guide row per wanted guide (loop over gu
   /const want=Math\.max\(2, Number\(t\.guidesWanted\)\|\|2, \(t\.extraGuides\?t\.extraGuides\.length\+1:0\)\)/.test(html) &&
   /for\(let gs=1; gs<=want; gs\+\+\)\{ rows\+='<div class="asgrow"><span class="asglbl">Guide '\+gs\+'<\/span>'\+assignSelect\(t,gs\)/.test(html) &&
   /sfExt:t\.sfExt\?1:"",slot:slot/.test(html), null);
-// escalation: the next-guide number in the Full badge comes from how many are already on.
-check('the Full badge names the NEXT guide to add (2nd/3rd/4th) from guidesWanted',
-  /const want=Math\.max\(2, Number\(t\.guidesWanted\)\|\|2\);/.test(html) &&
+// escalation: an understaffed full tour names the NEXT guide to add (from how many are on);
+// a full tour that already has enough guides drops the red for a calm "Full · N guides" chip.
+check('understaffed full tour names the next guide; a staffed one gets the calm fullok chip',
   /const ord=n=>n===2\?'2nd':n===3\?'3rd':n===4\?'4th':\(n\+'th'\)/.test(html) &&
-  /t\.needsMoreGuides \|\| have<want/.test(html), null);
+  /have===0 \? ' — assign a guide, reopen'/.test(html) &&
+  /' guide, reopen'/.test(html) &&
+  /chips = '<span class="chip fullok"/.test(html) && /\.chip\.fullok\{/.test(html), null);
 check('an extra-guide change (slot 2/3/4) uses the optimistic overlay path and preserves other slots',
   /if\(\+info\.slot>=2\)\{/.test(html) &&
   /\(s\.extraGuides\|\|\(s\.secondGuide\?\[s\.secondGuide\]:\[\]\)\)\.forEach\(g=>\{/.test(html), null);

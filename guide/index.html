@@ -218,6 +218,7 @@
   .chip.needs{background:#fdecec;color:#c0392b;font-weight:800;border:1px solid #f0b4b4}
   .chip.fullbadge{background:#fdecec;color:#c0392b;font-weight:800;border:1px solid #f0b4b4;padding:3px 9px}
   .chip.noshowchip{background:#fff7f7;color:#c0392b;font-weight:800;border:1px solid #f0b4b4;padding:3px 9px}
+  .chip.fullok{background:#ecfdf3;color:#15803d;font-weight:700;border:1px solid #bbf7d0;padding:3px 9px}  /* big tour, fully staffed — calm, not an alert */
   .bnote{font-size:11px;color:var(--muted);margin-top:2px;white-space:normal}
   /* A manager's per-booking note, shown inline (amber) so it reads as a message. */
   .bnote.mnote{color:#92610a;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:3px 7px;white-space:pre-wrap;display:inline-block}
@@ -1349,16 +1350,23 @@ function tourCard(t, canAssign, dayTimes){
     chips = assigned.map(n=>'<span class="chip"><span class="avatar">'+esc(initials(n))+'</span>'+esc(n)+'</span>').join("")
       || '<span class="chip miss">Not assigned</span>';
   }
-  // FULL tour (20+ guests): prompt a second guide + reopen. The red outline is on
-  // the card (.tour.full); this badge spells out the action.
+  // FULL tour (20+ guests). We only RAISE A FLAG while it still needs guides for the
+  // "max 20 guests per guide" rule (t.understaffed from the server). Once enough guides
+  // are on it the big group is handled: a calm note, NO red — so the manager's eye goes
+  // only to the tours that still need someone. (Old server without the flag -> fall back
+  // to the previous "red on any full tour" behaviour so nothing silently stops flagging.)
+  const understaffed = (t.understaffed!==undefined) ? !!t.understaffed : !!t.full;
   if(t.full){
-    // The guide tier escalates with the crowd: 20->2, 40->3, 60->4. The badge names the
-    // NEXT guide to add (the first empty slot), and only while more are wanted.
-    const want=Math.max(2, Number(t.guidesWanted)||2);
     const have=(t.assigned||[]).length;
-    const ord=n=>n===2?'2nd':n===3?'3rd':n===4?'4th':(n+'th');
-    const addTxt=(canAssign && (t.needsMoreGuides || have<want)) ? ' — add '+ord(Math.min(have+1,want))+' guide, reopen' : '';
-    chips = '<span class="chip fullbadge" title="This tour is full ('+(want>2?('wants '+want+' guides'):'20+ guests')+'). Assign the guides and reopen it if you can.">🔴 Full'+addTxt+'</span>'+chips;
+    if(understaffed){
+      // Still short of guides: red + name the next guide to add (reopen so guests can split).
+      const ord=n=>n===2?'2nd':n===3?'3rd':n===4?'4th':(n+'th');
+      const addTxt=canAssign ? (have===0 ? ' — assign a guide, reopen' : ' — add '+ord(have+1)+' guide, reopen') : '';
+      chips = '<span class="chip fullbadge" title="This big tour still needs guides — max 20 guests per guide. Assign another guide and reopen it.">🔴 Full'+addTxt+'</span>'+chips;
+    } else {
+      // Enough guides for 20-per-guide: handled. A quiet confirmation, no red, no prompt.
+      chips = '<span class="chip fullok" title="Big tour, fully staffed — enough guides for max 20 guests each.">✓ Full · '+have+(have===1?' guide':' guides')+'</span>'+chips;
+    }
   }
   // Full no-show (nobody turned up): a badge even on a collapsed card.
   if(t.noShow) chips = '<span class="chip noshowchip" title="Total no-show — '+esc(t.noShowGuide||"the guide")+'">🚫 Total no-show</span>'+chips;
@@ -1370,7 +1378,7 @@ function tourCard(t, canAssign, dayTimes){
   // GUIDES (not management) get a green tour when people are signed up, red when
   // it's empty. Managers keep the plain card (they have the counts + assign UI).
   const peopleCls = MANAGER ? '' : (Number(t.bookedGuests)>0 ? ' has-people' : ' no-people');
-  const fullCls = t.full ? ' full' : '';   // red outline on a full (20+) tour
+  const fullCls = understaffed ? ' full' : '';   // red outline ONLY while a big tour still needs guides (20/guide rule)
   return '<div class="tour'+peopleCls+fullCls+'" data-tour="'+esc(t.id)+'">'+ closeBtn +
     '<div class="head js-toggle">'+
       '<span class="time">'+esc(t.timeLabel||t.time)+'</span>'+ flagImg(t.language)+
