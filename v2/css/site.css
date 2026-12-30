@@ -685,3 +685,49 @@ body.cal-open { overflow: hidden; }
 @media (max-width: 880px) {
   .tour-actions { max-width: none; }
 }
+
+/* ============================================================
+   GUIDES / ARTICLES (Ctrl+F: GUIDES) — long-form SEO article pages
+   under /v2/guides/. A readable prose column, a soft CTA to the tour,
+   a visible FAQ, and the guides hub grid. Reuses the site palette.
+   ============================================================ */
+.breadcrumb { font-size: var(--fs-small); color: var(--color-muted); margin: 0 0 20px; }
+.breadcrumb a { color: var(--color-muted); text-decoration: none; }
+.breadcrumb a:hover { text-decoration: underline; }
+.breadcrumb .sep { opacity: .5; margin: 0 7px; }
+
+.article { max-width: 760px; margin: 0 auto; }
+.article-eyebrow { font-family: var(--font-display); font-weight: 600; letter-spacing: .18em; text-transform: uppercase; color: var(--color-blue); font-size: var(--fs-eyebrow); margin: 0 0 14px; }
+.article h1 { font-family: var(--font-display); font-weight: 700; color: var(--color-navy); line-height: 1.12; letter-spacing: -.01em; font-size: clamp(1.9rem, 4vw, 2.7rem); margin: 0 0 16px; }
+.article-lead { font-family: var(--font-serif); font-style: italic; color: var(--color-navy); line-height: 1.5; font-size: clamp(1.1rem, 1.8vw, 1.35rem); margin: 0 0 30px; }
+.article h2 { font-family: var(--font-display); font-weight: 600; color: var(--color-navy); letter-spacing: -.01em; font-size: clamp(1.3rem, 2.4vw, 1.7rem); margin: 38px 0 12px; }
+.article h3 { font-family: var(--font-display); font-weight: 600; color: var(--color-navy); font-size: 1.12rem; margin: 26px 0 8px; }
+.article p { margin: 0 0 16px; }
+.article ul, .article ol { margin: 0 0 18px; padding-left: 1.3em; }
+.article li { margin: 0 0 8px; }
+.article a { color: var(--color-blue); text-decoration: underline; text-underline-offset: 2px; }
+.article a:hover { color: var(--color-blue-dark); }
+.article strong { color: var(--color-navy); }
+.article hr { border: 0; border-top: 1px solid var(--color-line); margin: 34px 0; }
+
+/* soft CTA box linking to the €25 tour */
+.article-cta { background: var(--color-navy); color: var(--color-cream); border-radius: 16px; padding: 26px 28px; margin: 38px 0; box-shadow: var(--shadow-sm); }
+.article-cta h2 { color: var(--color-cream); margin: 0 0 8px; }
+.article-cta p { margin: 0 0 18px; opacity: .92; }
+.article-cta .btn { display: inline-block; background: var(--color-blue); border: 0; color: #fff; border-radius: var(--radius-pill); font-family: var(--font-display); font-weight: 600; padding: 12px 26px; text-decoration: none; }
+.article-cta .btn:hover { background: var(--color-blue-dark); }
+
+/* visible FAQ (matches the FAQPage JSON-LD) */
+.article-faq { max-width: 760px; margin: 40px auto 0; }
+.article-faq h2 { font-family: var(--font-display); font-weight: 600; color: var(--color-navy); font-size: clamp(1.3rem, 2.4vw, 1.7rem); margin: 0 0 14px; }
+.article-faq .faq-q { font-family: var(--font-display); font-weight: 600; color: var(--color-navy); margin: 18px 0 4px; }
+.article-faq .faq-a { margin: 0 0 14px; }
+
+/* guides hub */
+.guides-intro { max-width: 760px; margin: 0 auto 36px; }
+.guides-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 22px; max-width: 900px; margin: 0 auto; }
+.guide-card { display: block; background: var(--color-white); border: 1px solid var(--color-line); border-radius: 16px; padding: 22px 24px; text-decoration: none; color: inherit; box-shadow: var(--shadow-sm); transition: transform .18s var(--ease), box-shadow .18s var(--ease); }
+.guide-card:hover { transform: translateY(-3px); box-shadow: var(--shadow-md); }
+.guide-card h2 { font-family: var(--font-display); font-weight: 600; color: var(--color-navy); font-size: 1.2rem; line-height: 1.25; margin: 0 0 8px; }
+.guide-card p { margin: 0; color: var(--color-muted); font-size: .95rem; }
+@media (max-width: 680px) { .guides-grid { grid-template-columns: 1fr; } }

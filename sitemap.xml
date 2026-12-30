@@ -61,6 +61,37 @@
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>
   </url>
+  <!-- V2 Barcelona guides (long-form article cluster) -->
+  <url>
+    <loc>https://rootsandroadsbcn.com/v2/guides/</loc>
+    <lastmod>2026-12-30</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://rootsandroadsbcn.com/v2/guides/barcelona-in-3-hours/</loc>
+    <lastmod>2026-12-30</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://rootsandroadsbcn.com/v2/guides/barcelona-history-roman-medieval-modernist/</loc>
+    <lastmod>2026-12-30</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://rootsandroadsbcn.com/v2/guides/sagrada-familia-passeig-de-gracia-gothic-quarter/</loc>
+    <lastmod>2026-12-30</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://rootsandroadsbcn.com/v2/guides/barcelona-modernisme-explained/</loc>
+    <lastmod>2026-12-30</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
   <url>
     <loc>https://rootsandroadsbcn.com/en/3-days-in-barcelona-itinerary/</loc>
     <lastmod>2026-07-01</lastmod>
