@@ -697,8 +697,9 @@ body.cal-open { overflow: hidden; }
 .breadcrumb .sep { opacity: .5; margin: 0 7px; }
 
 .article { max-width: 760px; margin: 0 auto; }
-.article-eyebrow { font-family: var(--font-display); font-weight: 600; letter-spacing: .18em; text-transform: uppercase; color: var(--color-blue); font-size: var(--fs-eyebrow); margin: 0 0 14px; }
-.article h1 { font-family: var(--font-display); font-weight: 700; color: var(--color-navy); line-height: 1.12; letter-spacing: -.01em; font-size: clamp(1.9rem, 4vw, 2.7rem); margin: 0 0 16px; }
+/* eyebrow + italic-serif H1 = the same pairing as v2's .eyebrow / .serif-head */
+.article-eyebrow { font-family: var(--font-display); font-weight: 600; letter-spacing: .2em; text-transform: uppercase; color: var(--color-navy); font-size: var(--fs-eyebrow); margin: 0 0 16px; }
+.article h1 { font-family: var(--font-serif); font-style: italic; font-weight: 600; color: var(--color-navy); line-height: 1.14; letter-spacing: -.01em; font-size: var(--fs-serif-head); margin: 0 0 18px; }
 .article-lead { font-family: var(--font-serif); font-style: italic; color: var(--color-navy); line-height: 1.5; font-size: clamp(1.1rem, 1.8vw, 1.35rem); margin: 0 0 30px; }
 .article h2 { font-family: var(--font-display); font-weight: 600; color: var(--color-navy); letter-spacing: -.01em; font-size: clamp(1.3rem, 2.4vw, 1.7rem); margin: 38px 0 12px; }
 .article h3 { font-family: var(--font-display); font-weight: 600; color: var(--color-navy); font-size: 1.12rem; margin: 26px 0 8px; }
