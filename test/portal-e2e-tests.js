@@ -556,6 +556,29 @@ check('a ledger-only past tour surfaces (roster from Completed Log)', hL && hL.b
 check('its check-in shows from the LEDGER even with no snapshot row', hL && hL.bookings.some(b => b.bookingId === 'HISTLED1' && b.checked === true && b.checkedIn === 2), hL && hL.bookings);
 check('the tour guide is recovered from the ledger (Carlos)', hL && (hL.assigned || []).indexOf('Carlos') !== -1, hL && hL.assigned);
 
+// ===== A: a SPLIT past tour shows ALL the guides who ran it, not just one =====
+// A 22-guest group ran with TWO guides; each checked in part of it, so each guest sits in a
+// DIFFERENT guide's ledger tab. Last-wins used to collapse this to one guide (and then wrongly
+// flagged the tour understaffed). History must now union both.
+console.log('--- History A: a two-guide past tour shows BOTH guides (ledger union) ---');
+clog.getRange(clog.getLastRow() + 1, 1, 2, 12).setValues([
+  [new Date(YDAY + 'T12:00:00'), '11:30 AM', 'English', 'Split A', '+34600000030', 10, 0, 'Guruwalk', 0, 'HISTSPLITA', '', ''],
+  [new Date(YDAY + 'T12:00:00'), '11:30 AM', 'English', 'Split B', '+34600000031', 12, 0, 'Guruwalk', 0, 'HISTSPLITB', '', '']]);
+writeGuideLedger_('Carlos', YDAY, '11:30', 'English', [makeLedgerRow_({ dateKey: YDAY, day: dayNameFromKey_(YDAY), timeLabel: '11:30 AM', language: 'English',
+  bookingName: 'Split A', phone: '+34600000030', source: 'Guruwalk', guests: 10, children: 0, checkedIn: 10, weOwe: 0, theyOwe: 0, rrMakes: 0, type: 'Free', bookingId: 'HISTSPLITA', note: '' })]);
+writeGuideLedger_('Albert', YDAY, '11:30', 'English', [makeLedgerRow_({ dateKey: YDAY, day: dayNameFromKey_(YDAY), timeLabel: '11:30 AM', language: 'English',
+  bookingName: 'Split B', phone: '+34600000031', source: 'Guruwalk', guests: 12, children: 0, checkedIn: 12, weOwe: 0, theyOwe: 0, rrMakes: 0, type: 'Free', bookingId: 'HISTSPLITB', note: '' })]);
+rHist = apiHistory_({ token: token });
+const hSplit = (rHist.tours || []).find(t => t.dateKey === YDAY && t.time === '11:30' && t.language === 'English');
+check('a SPLIT past tour shows BOTH guides from the ledger (not last-wins)', hSplit && (hSplit.assigned || []).indexOf('Carlos') !== -1 && (hSplit.assigned || []).indexOf('Albert') !== -1, hSplit && hSplit.assigned);
+check('the split tour exposes the full guide set as coGuides', hSplit && (hSplit.coGuides || []).length === 2, hSplit && hSplit.coGuides);
+check('a 22-guest/2-guide past tour is FULL but NOT understaffed (A fixes the mis-fire)', hSplit && hSplit.full === true && hSplit.understaffed === false, hSplit && [hSplit && hSplit.full, hSplit && hSplit.understaffed, hSplit && hSplit.assigned]);
+// Each co-guide still sees the tour as theirs — Carlos no longer vanishes from his own co-run tour.
+const rCsplit = apiHistory_({ token: makeToken_('Carlos') });
+const rAsplit = apiHistory_({ token: makeToken_('Albert') });
+check('Carlos still sees the co-run tour (his slice HISTSPLITA)', (rCsplit.tours || []).some(t => t.time === '11:30' && t.bookings.some(b => b.bookingId === 'HISTSPLITA')), (rCsplit.tours || []).map(t => t.time));
+check('Albert also sees the co-run tour (his slice HISTSPLITB)', (rAsplit.tours || []).some(t => t.time === '11:30' && t.bookings.some(b => b.bookingId === 'HISTSPLITB')), (rAsplit.tours || []).map(t => t.time));
+
 console.log('--- Manager REMOVE a booking: row + feed gone, bridge trashes the source email ---');
 // A cancellation that never arrived automatically. Seed a fresh booking in BOTH
 // the language tab and the feed, then remove it.

@@ -3507,7 +3507,7 @@ function apiHistory_(p) {
   const m = readLedgerMonthFeed_(resolved.ss, loKey, hiKey, isManager ? null : name);
   const feed = m.feed || {};
   const priorCheckins = m.checkins || {};
-  const guideByShift = m.guideByShift || {};
+  const guidesByShift = m.guidesByShift || {};   // shift key -> SET of every guide who ran a slice of it
 
   // CURRENT month only: union the live recent sources so a just-finished tour that
   // nobody checked in yet still appears (the manager needs it to mark a no-show).
@@ -3546,13 +3546,14 @@ function apiHistory_(p) {
 
   let schedule = buildHistoryFromFeed_(feed, loKey, hiKey);
 
-  // Fill the tour's guide from the ledger when the feed row didn't carry it, so the
-  // card shows who ran it (and the no-show control has a guide to pay).
+  // Who ran each past tour. The LEDGER is authoritative (a guest sits in the tab of the guide
+  // who checked them in), so when it has rows for a shift we take its FULL guide set — this is
+  // what makes a split tour show BOTH (all) guides instead of just one. Only when the ledger
+  // has nothing (bookings but no check-ins / no-show rows) do we keep the guide(s) the snapshot
+  // feed carried.
   schedule.forEach(s => {
-    if ((!s.assigned || !s.assigned.length)) {
-      const g = guideByShift[shiftKey_(s.dateKey, s.minutes, s.language)];
-      if (g) { s.assigned = [g]; s.status = 'OK'; }
-    }
+    const set = guidesByShift[shiftKey_(s.dateKey, s.minutes, s.language)];
+    if (set && set.length) { s.assigned = set.slice(); s.status = 'OK'; }
   });
   if (isCurrent) applyNoShowOverlay_(schedule);                  // a no-show flagged this month shows
   sortSchedule_(schedule);
@@ -4302,8 +4303,17 @@ function applySecondGuideOverlay_(schedule) {
     s.extraGuides = extras;
     s.secondGuide = extras[0] || '';                       // back-compat single field
     if (!s.assigned) s.assigned = [];
-    extras.forEach(g => { if (!s.assigned.some(a => sameName_(a, g))) s.assigned.push(g); });
+    extras.forEach(g => addGuideToSet_(s.assigned, g));
   });
+}
+
+// Add a guide name to a set-array unless an equal name (case/space-insensitive) is already
+// there. The ONE place the "union of guides on a shift" rule lives, so the live overlay and
+// the History reconstruction build the guide set the same way.
+function addGuideToSet_(arr, name) {
+  const n = String(name || '').trim();
+  if (n && !arr.some(a => sameName_(a, n))) arr.push(n);
+  return arr;
 }
 
 /* ───────── Co-guides ON THE SCHEDULE GRID (visibility only) ─────────
@@ -5466,7 +5476,7 @@ function buildHistoryFromFeed_(feedIndex, loKey, hiKeyExclusive) {
           assigned: [], status: 'Not assigned'
         };
       }
-      if (r.feedGuide && !sh.assigned.length) { sh.assigned = [r.feedGuide]; sh.status = 'OK'; }
+      if (r.feedGuide) { addGuideToSet_(sh.assigned, r.feedGuide); sh.status = 'OK'; }   // UNION every guide the snapshot rows carry (a split tour had 2+)
     });
   });
   return Object.keys(byKey).map(k => byKey[k]);
@@ -6069,8 +6079,8 @@ function isLedgerGuideTabForHistory_(sh) {
 // live history path feeds to buildHistoryFromFeed_. `onlyGuideName` limits a guide to
 // their own tab (a manager passes null to scan every guide).
 function readLedgerMonthFeed_(ss, loKey, hiKeyExcl, onlyGuideName) {
-  const feed = {}, checkins = {}, guideByShift = {};
-  if (!ss) return { feed, checkins, guideByShift };
+  const feed = {}, checkins = {}, guideByShift = {}, guidesByShift = {};
+  if (!ss) return { feed, checkins, guideByShift, guidesByShift };
   const only = onlyGuideName ? String(onlyGuideName).trim().toLowerCase() : null;
 
   ss.getSheets().forEach(sh => {
@@ -6093,7 +6103,8 @@ function readLedgerMonthFeed_(ss, loKey, hiKeyExcl, onlyGuideName) {
       if (!language || !bookingId) return;
 
       const key = shiftKey_(dateKey, minutes, language);
-      guideByShift[key] = guide;                                             // this guide ran the shift
+      guideByShift[key] = guide;                                             // last-wins (kept for back-compat)
+      addGuideToSet_(guidesByShift[key] || (guidesByShift[key] = []), guide); // UNION: every guide who ran a slice of this shift
       if (/^NOSHOW\|/.test(bookingId)) return;                              // guide-pay row, not a guest
 
       const checked = Number(r[LEDGER_CHECKEDIN_COL] || 0);
@@ -6114,7 +6125,7 @@ function readLedgerMonthFeed_(ss, loKey, hiKeyExcl, onlyGuideName) {
     });
    } catch (e) { /* one odd tab must never drop the rest of the month */ }
   });
-  return { feed, checkins, guideByShift };
+  return { feed, checkins, guideByShift, guidesByShift };
 }
 
 
