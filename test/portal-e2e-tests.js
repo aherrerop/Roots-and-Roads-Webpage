@@ -798,6 +798,41 @@ const cal2 = apiCalendar_({ token: token, from: 0, days: 41 });
 const mins2 = (cal2.slots || []).map(s => s.minutes);
 check('adding a 12:15 group slot to Weekly_Schedule adds a 12:15 column', mins2.indexOf(735) !== -1 && mins2.indexOf(630) !== -1 && mins2.indexOf(930) !== -1, mins2);
 
+// ===== C: co-guides PAINTED onto the Control-sheet grid (visibility), never read back =====
+// An isolated Dutch grid tab, so this can't collide with the English grid built above.
+console.log('--- Co-guides on the schedule grid: visible as "+ Name", never read as a primary ---');
+__RRX = {};
+const coSS = control_();
+const coTab = coSS.getSheetByName('Schedule_Dutch') || coSS.insertSheet('Schedule_Dutch');
+coTab.getRange(1, 1).setValue('Dutch schedule (2099-07-01 to 2099-07-01)');
+coTab.getRange(2, 1, 1, 2).setValues([['Date', '10:00']]);
+coTab.getRange(3, 1).setValue('Tue Jul 1');
+coTab.getRange(3, 2).setValue('Carlos');
+const coKey = shiftKey_('2099-07-01', timeToMinutes_('10:00'), 'Dutch') + '|' + variantKey_(false, false, 1);
+setExtraGuide_(coKey, 2, 'Albert'); setExtraGuide_(coKey, 3, 'Diana');
+__RRX = {};
+paintCoGuideCell_('Dutch', '2099-07-01', '10:00', false);
+const coCell = () => String(coSS.getSheetByName('Schedule_Dutch').getRange(3, 2).getValue() || '');
+check('both co-guides are painted onto the grid cell as "+" lines', /\+\s*Albert/.test(coCell()) && /\+\s*Diana/.test(coCell()), coCell());
+check('the primary guide survives the co-guide paint', /(^|\n)Carlos(\n|$)/.test(coCell()), coCell());
+__RRX = {};
+const coSched = readSchedule_({ includePast: true }) || [];
+const coShift = coSched.find(s => s.dateKey === '2099-07-01' && s.time === '10:00' && s.language === 'Dutch');
+check('readSchedule_ keeps ONLY the primary — the "+" co-guide lines are ignored',
+  coShift && coShift.assigned.length === 1 && /carlos/i.test(coShift.assigned[0]), coShift && coShift.assigned);
+// Removing one co-guide repaints the cell without its line; the other stays.
+__RRX = {};
+setExtraGuide_(coKey, 2, '');
+__RRX = {};
+paintCoGuideCell_('Dutch', '2099-07-01', '10:00', false);
+check('clearing one co-guide removes just its "+" line (the other stays)',
+  !/\+\s*Albert/.test(coCell()) && /\+\s*Diana/.test(coCell()), coCell());
+// The full-grid paint (used at the end of makeSchedule) is idempotent.
+__RRX = {};
+paintCoGuidesOntoGrids_();
+check('a full-grid repaint is idempotent (Diana stays, Albert gone)',
+  /\+\s*Diana/.test(coCell()) && !/\+\s*Albert/.test(coCell()), coCell());
+
 console.log('=================================');
 console.log('RESULT: ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

@@ -428,6 +428,10 @@ function makeSchedule() {
   logScheduleConflicts_(controlSS, conflicts);
   writeDetailedSchedule_(controlSS, assignedShifts);
   makeLanguageScheduleTabs_(controlSS, assignedShifts);
+  // The rebuild above wrote only the primary guide per cell; paint the full-tour co-guides
+  // (the PORTAL_SECOND_GUIDES overlay) back on as "+ Name" lines so they stay visible in the
+  // Control sheet. Best-effort, and skipped by every grid reader (the "+" marker).
+  try { paintCoGuidesOntoGrids_(); } catch (e) { /* visibility only — never fail the run */ }
 
   // Self-check every run: any eligibility/overlap violation in the freshly
   // written grids lands in the Errors tab instead of in a guide's phone.
@@ -607,7 +611,7 @@ function readLockedAssignments_(controlSS) {
           const idx = isPriv ? h.index : 1;
           txt.split(/[\n,]/).forEach(piece => {
             let nm = piece.replace(/🔒/g, "").replace(/\(private\)/ig, "").trim();
-            if (!nm || /not assigned|lock conflict|need \d/i.test(nm)) return;
+            if (!nm || /^\+|not assigned|lock conflict|need \d/i.test(nm)) return;   // "^\+" = a painted co-guide line, not a lock
             const k = lockKey_(dateText, h.time, language, isPriv, idx, colSf);
             if (!locks[k]) locks[k] = [];
             if (locks[k].indexOf(nm) === -1) locks[k].push(nm);
@@ -2082,7 +2086,7 @@ function validateScheduleGrids() {
           line.replace(/🔒/g, "").replace(/\(private\)/ig, "")
             .split(",").forEach(piece => {
               const nm = piece.trim();
-              if (!nm || /not assigned|need \d|lock conflict/i.test(nm)) return;
+              if (!nm || /^\+|not assigned|need \d|lock conflict/i.test(nm)) return;   // "^\+" = a painted co-guide line, skip it
               const g = byName[nm.toLowerCase()];
               if (!g) { problems.push(`${nm} @ ${formatDate_(dObj)} ${time} ${language}: not in Guides tab`); return; }
               if (g.languages[language] !== true) {
@@ -2197,7 +2201,7 @@ function validateCellAssignment_(sh, range, language, namesText, isSf) {
   try { busy = buildBusyMap_(readSchedule_()); } catch (err) { /* portal reader unavailable */ }
 
   namesText.split(/[\n,]/).map(s => s.trim()).filter(Boolean).forEach(nm => {
-    if (/not assigned|need \d|lock conflict/i.test(nm)) return;
+    if (/^\+|not assigned|need \d|lock conflict/i.test(nm)) return;   // "^\+" = a painted co-guide line, not a typed assignment
     const g = findGuideByName_(nm);
     if (!g) { problems.push(nm + ': not in the Guides tab'); return; }
     if (!g.active) problems.push(nm + ' is marked inactive');

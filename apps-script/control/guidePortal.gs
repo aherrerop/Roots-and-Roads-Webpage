@@ -1934,6 +1934,8 @@ function apiAssign_(p) {
       if (isPriv) return { ok: false, error: 'Private tours have a single guide' };
       const key2 = shiftKey_(dateKey, timeToMinutes_(time), language) + '|' + variantKey_(isSf, isPriv, privIndex);
       setExtraGuide_(key2, slot, guide);
+      paintCoGuideCell_(language, dateKey, time, isSf);   // reflect the co-guide onto the Control-sheet grid
+      SpreadsheetApp.flush();                             // so the manager's sheet shows it right away
       bumpCacheVersion_();   // the assembled schedule (assigned array) changed -> next read rebuilds
       return { ok: true, assigned: guide || '', slot: slot };
     }
@@ -1964,6 +1966,9 @@ function apiAssign_(p) {
     if (out && out.ok) {
       setClearedSlot_(shiftKey_(dateKey, timeToMinutes_(time), language) + '|' + variantKey_(isSf, isPriv, privIndex), !guide);
     }
+    // writeAssignmentToGrid_ overwrote the whole cell, so re-paint any co-guides beneath the
+    // new primary (keeps them visible after a slot-1 change). Private tours never have them.
+    if (out && out.ok && !isPriv) paintCoGuideCell_(language, dateKey, time, isSf);
     SpreadsheetApp.flush();   // commit before returning, so the phone's next read is guaranteed fresh
     bumpCacheVersion_();      // the schedule changed -> next read must not serve a cached grid
     return out;
@@ -2993,7 +2998,7 @@ function readSchedule_(opts) {
           language
         };
 
-        const namesFrom = ls => ls.filter(l => !/not assigned|need \d|lock conflict/i.test(l))
+        const namesFrom = ls => ls.filter(l => !/^\+|not assigned|need \d|lock conflict/i.test(l))   // "^\+" = a painted co-guide line, never a primary guide
           .join(',').split(',').map(s => s.trim()).filter(Boolean);
 
         // A manager's explicit clear (writeAssignmentToGrid_) writes
@@ -4299,6 +4304,105 @@ function applySecondGuideOverlay_(schedule) {
     if (!s.assigned) s.assigned = [];
     extras.forEach(g => { if (!s.assigned.some(a => sameName_(a, g))) s.assigned.push(g); });
   });
+}
+
+/* ───────── Co-guides ON THE SCHEDULE GRID (visibility only) ─────────
+ * The full-tour 2nd/3rd/4th guides live in the PORTAL_SECOND_GUIDES overlay (the source of
+ * truth — apiAssign slot>=2 writes it). They used to be portal-only. To let a manager SEE
+ * them in the Control sheet, we PAINT them onto each Schedule_<lang> grid as plain "+ Name"
+ * lines beneath the primary guide. This is NOT a second store: the paint reads the overlay
+ * and is idempotent (it strips any old "+" lines and rewrites the current set). The "+"
+ * marker is skipped by EVERY grid name-reader (readSchedule_, readLockedAssignments_, and
+ * the two schedule validators in assignShifts.gs), so a co-guide can never be read back as a
+ * primary guide or a manager lock. Private tours never get co-guides. */
+
+// "+ Name" lines for one shift, taken from the overlay (empty when there are none).
+function coGuideGridLines_(dateKey, time, language, isSf) {
+  const key = shiftKey_(dateKey, timeToMinutes_(time), language) + '|' + variantKey_(!!isSf, false, 1);
+  return extraGuidesFromVal_(secondGuidesMap_()[key]).filter(Boolean).map(g => '+ ' + g);
+}
+
+// Rewrite ONLY the "+ co-guide" lines of a cell, preserving the primary line(s) and their
+// exact styling (a bold lock stays bold; grey italic "cleared" stays grey). Co-guides are
+// always appended LAST and never bold. Idempotent — existing "+" lines are stripped first.
+function setCellCoGuideLines_(cell, coLines) {
+  const rtv = cell.getRichTextValue();
+  const full = rtv ? rtv.getText() : String(cell.getValue() || '');
+  const oldLines = full.split('\n');
+  const baseLines = oldLines.filter(l => !/^\s*\+/.test(l));
+  const hadExtra = baseLines.length !== oldLines.length;
+  const extras = (coLines || []).filter(Boolean);
+  if (!extras.length && !hadExtra) return;                 // nothing to add, nothing to clear
+  const baseText = baseLines.join('\n');
+  const newText = extras.length ? (baseText ? baseText + '\n' + extras.join('\n') : extras.join('\n')) : baseText;
+  if (!newText) { cell.setValue(''); return; }             // no primary and no co-guides left
+  let b = SpreadsheetApp.newRichTextValue().setText(newText);
+  // Copy the primary region's styling run-by-run. Extras are always appended AFTER the base,
+  // so base char indices are unchanged; runs inside the OLD "+" lines are dropped.
+  if (rtv && rtv.getRuns) {
+    rtv.getRuns().forEach(run => {
+      const s = run.getStartIndex();
+      if (s >= baseText.length) return;
+      const e = Math.min(run.getEndIndex(), baseText.length);
+      if (e > s) b = b.setTextStyle(s, e, run.getTextStyle());
+    });
+  }
+  cell.setRichTextValue(b.build());
+}
+
+// Paint the co-guides for ONE shift onto its existing grid cell (never creates a row/column —
+// if the tour has no cell yet, the next makeSchedule paints it). Best-effort.
+function paintCoGuideCell_(language, dateKey, time, isSf) {
+  try {
+    const sh = control_().getSheetByName(scheduleTabName_(language, isSf));
+    if (!sh || sh.getLastRow() < 3) return;
+    const anchor = gridAnchor_(String(sh.getRange(1, 1).getDisplayValue() || ''));
+    const timeRow = sh.getRange(2, 1, 1, Math.max(2, sh.getLastColumn())).getDisplayValues()[0];
+    let colNum = -1;
+    for (let c = 1; c < timeRow.length; c++) {
+      const h = parseGridTimeHeader_(timeRow[c]);
+      if (h && !h.isPrivate && h.time === time && (!!h.isSf === !!isSf)) { colNum = c + 1; break; }
+    }
+    if (colNum === -1) return;
+    const colA = sh.getRange(3, 1, sh.getLastRow() - 2, 1).getDisplayValues();
+    let rowNum = -1;
+    for (let i = 0; i < colA.length; i++) {
+      if (gridLabelToKey_(String(colA[i][0] || '').trim(), anchor) === dateKey) { rowNum = i + 3; break; }
+    }
+    if (rowNum === -1) return;
+    setCellCoGuideLines_(sh.getRange(rowNum, colNum), coGuideGridLines_(dateKey, time, language, isSf));
+  } catch (e) { /* visibility paint is best-effort; makeSchedule repaints */ }
+}
+
+// Paint EVERY shift's co-guides onto all Schedule_<lang> grids — used at the END of
+// makeSchedule, after the grids are rebuilt. Only touches cells that have, or had, a "+"
+// line, so it writes just the handful of full-tour cells.
+function paintCoGuidesOntoGrids_() {
+  try {
+    const ss = control_();
+    ss.getSheets().forEach(sheet => {
+      const parsed = parseScheduleTabName_(sheet.getName());
+      if (!parsed || !parsed.language || sheet.getLastRow() < 3) return;
+      const language = parsed.language, tabIsSf = parsed.isSf;
+      const dv = sheet.getDataRange().getDisplayValues();
+      const anchor = gridAnchor_(String((dv[0] && dv[0][0]) || ''));
+      const timeRow = dv[1] || [];
+      for (let r = 2; r < dv.length; r++) {
+        const dateKey = gridLabelToKey_(String(dv[r][0] || '').trim(), anchor);
+        if (!dateKey) continue;
+        for (let c = 1; c < timeRow.length; c++) {
+          const h = parseGridTimeHeader_(timeRow[c]);
+          if (!h) continue;
+          const colSf = tabIsSf || h.isSf;
+          if (h.isPrivate && !colSf) continue;             // private never has co-guides
+          const extras = coGuideGridLines_(dateKey, h.time, language, colSf);
+          const hasOld = /(^|\n)\s*\+/.test(String(dv[r][c] || ''));
+          if (!extras.length && !hasOld) continue;          // skip the vast majority of cells
+          setCellCoGuideLines_(sheet.getRange(r + 1, c + 1), extras);
+        }
+      }
+    });
+  } catch (e) { /* best-effort visibility */ }
 }
 
 /* On a two-guide tour, each guest is checked in under guide 1 or guide 2 (the 1/2

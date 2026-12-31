@@ -156,6 +156,7 @@ class MockRange{
     const out=[];for(let i=0;i<this.nr;i++){const row=[];for(let j=0;j<this.nc;j++){
       const rt=this.sh.rich[this.r-1+i][this.c-1+j];const v=this.sh.rows[this.r-1+i][this.c-1+j];
       row.push(rt?rtObj(rt):rtObj({text:disp(v),runs:[]}));}out.push(row);}return out;}
+  getRichTextValue(){return this.getRichTextValues()[0][0];}
   insertCheckboxes(){return this;}
   merge(){return this;} breakApart(){return this;}
   setFontWeight(){return this;} setFontSize(){return this;} setFontStyle(){return this;} setFontColor(){return this;}
@@ -175,7 +176,8 @@ function rtObj(rt){
   const runs=(rt.runs&&rt.runs.length)?rt.runs:[{start:0,end:text.length,bold:false}];
   return { getText:()=>text,
     getRuns:()=>runs.map(r=>({ getText:()=>text.slice(r.start,r.end),
-      getTextStyle:()=>({isBold:()=>!!r.bold}) })) };
+      getStartIndex:()=>r.start, getEndIndex:()=>r.end,
+      getTextStyle:()=>({isBold:()=>!!r.bold, __bold:!!r.bold}) })) };
 }
 class MockSS{
   constructor(id){this.id=id;this.sheets=[];}
